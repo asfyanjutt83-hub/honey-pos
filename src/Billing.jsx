@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './App'
+import { keep, offline, pending, send, sync } from './offline'
 
 // 0300-1234567 -> 923001234567
 function cleanPhone(p) {
@@ -19,10 +20,21 @@ export default function Billing() {
 
   async function load() {
     const { data, error } = await supabase.from('products').select('*').eq('active', true).order('name')
-    if (error) alert(error.message)
-    else setProducts(data)
+    if (!error) {
+      localStorage.setItem('products', JSON.stringify(data))
+      setProducts(data)
+    } else if (offline(error)) {
+      setProducts(JSON.parse(localStorage.getItem('products') || '[]'))
+    } else alert(error.message)
   }
-  useEffect(() => { load() }, [])
+  const [waiting, setWaiting] = useState(() => pending().length)
+  useEffect(() => {
+    const count = () => setWaiting(pending().length)
+    window.addEventListener('pending', count)
+    load()
+    sync()
+    return () => window.removeEventListener('pending', count)
+  }, [])
 
   const lineTotal = i => Math.round(i.price * Number(i.qty) * 100) / 100
   const total = cart.reduce((sum, i) => sum + lineTotal(i), 0)
@@ -48,24 +60,17 @@ export default function Billing() {
     if (number && !/^923\d{9}$/.test(number)) return alert('Check mobile number')
     setSaving(true)
     try {
-      let customer = null
-      if (number) {
-        const found = await supabase.from('customers').select('id').eq('phone', number).maybeSingle()
-        if (found.error) throw found.error
-        customer = found.data
-        if (!customer) {
-          const made = await supabase.from('customers')
-            .insert({ name: name || 'Customer', phone: number }).select('id').single()
-          if (made.error) throw made.error
-          customer = made.data
-        }
+      const bill = { id: saleId, name, number, items: cart.map(i => ({ product_id: i.id, qty: Number(i.qty) })) }
+      let data
+      let saved = true
+      try {
+        data = await send(bill)
+      } catch (e) {
+        if (!offline(e)) throw e
+        keep(bill)
+        data = Math.round(total * 100) / 100
+        saved = false
       }
-      const { data, error } = await supabase.rpc('create_sale', {
-        p_id: saleId,
-        p_customer: customer?.id ?? null,
-        p_items: cart.map(i => ({ product_id: i.id, qty: Number(i.qty) }))
-      })
-      if (error) throw error
       const text = [
         '*Shakoria Dawa Khana*',
         ...cart.map(i => `${i.name}: ${i.qty} ${i.unit} = Rs ${lineTotal(i)}`),
@@ -74,6 +79,7 @@ export default function Billing() {
       ].join('\n')
       setDone({
         total: data,
+        offline: !saved,
         date: new Date().toLocaleString('en-PK'),
         customer: name,
         lines: cart.map(i => ({ id: i.id, name: i.name, qty: i.qty, unit: i.unit, amount: lineTotal(i) })),
@@ -135,6 +141,8 @@ export default function Billing() {
           {saving ? 'Saving...' : 'Save bill'}
         </button>
         {done && <strong>Bill saved: Rs {done.total}</strong>}
+        {done?.offline && <p>No internet. Saved on this device, it will upload later.</p>}
+        {waiting > 0 && <p className="low">{waiting} bill(s) waiting to upload</p>}
         {done && <button onClick={() => window.print()}>Print receipt</button>}
         {done && (
           <div className="receipt">

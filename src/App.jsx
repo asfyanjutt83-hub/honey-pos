@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import Billing from './Billing'
-import Sales from './sales'
-import Customers from './customers'
+import Sales from './Sales'
+import Customers from './Customers'
 import './App.css'
 
 export const supabase = createClient(
@@ -10,14 +10,20 @@ export const supabase = createClient(
   import.meta.env.VITE_SUPABASE_ANON_KEY
 )
 
+// Keeps staff logged in when the app is opened without internet
+function savedSession() {
+  const key = Object.keys(localStorage).find(k => k.endsWith('-auth-token'))
+  return key ? JSON.parse(localStorage.getItem(key)) : null
+}
+
 const empty = { name: '', name_ur: '', unit: 'piece', price: '', stock: '' }
 
 export default function App() {
   const [session, setSession] = useState(null)
   const [page, setPage] = useState('bill')
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s))
+    supabase.auth.getSession().then(({ data }) => setSession(data.session ?? savedSession()))
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s ?? savedSession()))
     return () => data.subscription.unsubscribe()
   }, [])
 

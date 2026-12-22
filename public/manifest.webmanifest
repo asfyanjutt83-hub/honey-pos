@@ -1,0 +1,9 @@
+{
+  "name": "Shakoria Dawa Khana",
+  "short_name": "Shakoria",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f3f6f2",
+  "theme_color": "#14432f",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
