@@ -170,7 +170,7 @@ export default function Billing() {
         ))}
         <div className="order-type">
           <button type="button" className={orderType === 'walkin' ? 'primary' : ''} onClick={() => setOrderType('walkin')}>Walk-in</button>
-          <button type="button" className={orderType === 'delivery' ? 'primary' : ''} onClick={() => setOrderType('delivery')}>Delivery (+Rs {defaultDelivery})</button>
+          <button type="button" className={orderType === 'delivery' ? 'primary' : ''} onClick={() => setOrderType('delivery')}>Online (+Rs {defaultDelivery})</button>
         </div>
         <input type="number" min="0" step="1" placeholder="Discount (Rs, optional)" value={discount} onChange={e => setDiscount(e.target.value)} />
         {(deliveryFee > 0 || discountAmt > 0) && (
