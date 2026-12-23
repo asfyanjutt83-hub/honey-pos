@@ -16,6 +16,7 @@ export async function send(bill) {
     const found = await supabase.from('customers').select('id').eq('phone', bill.number).maybeSingle()
     if (found.error) throw found.error
     customer = found.data
+    if (customer && bill.name) await supabase.from('customers').update({ name: bill.name }).eq('id', customer.id)
     if (!customer) {
       const made = await supabase.from('customers')
         .insert({ name: bill.name || 'Customer', phone: bill.number }).select('id').single()

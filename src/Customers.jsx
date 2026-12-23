@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './App'
-import { sendPdf } from './pdf'
+import { exportCsv } from './csv'
+import { exportTablePdf, sendPdf } from './pdf'
+import ExportMenu from './ExportMenu'
 
 const types = ['all', 'new', 'regular', 'monthly', 'occasional']
 
@@ -55,6 +57,26 @@ export default function Customers({ admin }) {
         </form>
       )}
       <div className="form">
+        <ExportMenu
+          onCsv={() => exportCsv('customers', shown.map(c => ({ name: c.name, mobile: c.phone, type: c.type, last_visit: c.last_visit?.slice(0, 10) })))}
+          onPdf={() => exportTablePdf(
+            'Shakoria Dawa Khana — Customers',
+            `${shown.length} customers (${type})`,
+            [
+              { label: 'Name', width: 0.34 },
+              { label: 'Mobile', width: 0.28 },
+              { label: 'Type', width: 0.18 },
+              { label: 'Last Visit', width: 0.20 }
+            ],
+            shown.map(c => [
+              c.name,
+              c.phone,
+              c.type,
+              c.last_visit ? new Date(c.last_visit).toLocaleDateString('en-GB') : '-'
+            ]),
+            `customers-${new Date().toLocaleDateString('en-CA')}.pdf`
+          )}
+        />
         <input placeholder="Search name or number" value={search} onChange={e => setSearch(e.target.value)} />
         {types.map(t => (
           <button key={t} className={type === t ? 'primary' : ''} onClick={() => setType(t)}>

@@ -1,26 +1,31 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './App'
-import { sendPdf, receiptRows, printReceipt } from './pdf'
+import { exportCsv } from './csv'
+import { exportTablePdf, makePdf, receiptRows, printReceipt } from './pdf'
+import ExportMenu from './ExportMenu'
 
 const today = () => new Date().toLocaleDateString('en-CA') // 2026-12-23
 const amount = i => Math.round(i.qty * i.price * 100) / 100
 
 export default function Sales({ admin }) {
   const [day, setDay] = useState(today)
+  const [range, setRange] = useState('today')
   const [sales, setSales] = useState([])
 
   useEffect(() => {
     if (!day) return
-    const start = new Date(day + 'T00:00:00')
+    const start = new Date((range === 'date' ? day : today()) + 'T00:00:00')
     const end = new Date(start)
     end.setDate(end.getDate() + 1)
+    if (range === 'week') start.setDate(start.getDate() - 6)
+    if (range === 'month') start.setDate(1)
     supabase.from('sales')
       .select('id,total,created_at,customers(name,phone),sale_items(id,qty,price,products(name,unit))')
       .gte('created_at', start.toISOString())
       .lt('created_at', end.toISOString())
       .order('created_at', { ascending: false })
       .then(({ data, error }) => error ? alert(error.message) : setSales(data))
-  }, [day])
+  }, [day, range])
 
   const total = sales.reduce((sum, s) => sum + Number(s.total), 0)
 
@@ -32,20 +37,60 @@ export default function Sales({ admin }) {
   }
 
   const rows = s => receiptRows(
-    new Date(s.created_at).toLocaleString('en-PK'),
+    new Date(s.created_at),
     s.customers?.name,
-    s.sale_items.map(i => ({ name: i.products.name, qty: i.qty, unit: i.products.unit, amount: amount(i) })),
-    s.total
+    s.sale_items.map(i => ({ name: i.products?.name ?? 'Item', qty: i.qty, unit: i.products?.unit ?? 'piece', amount: amount(i) })),
+    s.total,
+    `SK-${String(s.id).slice(0, 6).toUpperCase()}`
   )
 
-  const whatsapp = s => sendPdf(s.customers.phone, 'Shakoria Dawa Khana: aap ki receipt', rows(s))
+  async function viewPdf(s) {
+    const tab = window.open('', '_blank')
+    try {
+      const doc = await makePdf(rows(s))
+      const url = URL.createObjectURL(doc.output('blob'))
+      tab.location = url
+    } catch (e) {
+      tab?.close()
+      alert('Could not open PDF: ' + e.message)
+    }
+  }
 
   return (
     <>
       <div className="noprint">
         <h1>Sales</h1>
         <div className="form">
-          <input type="date" value={day} onChange={e => setDay(e.target.value)} />
+          {['today', 'week', 'month'].map(r => (
+            <button key={r} className={range === r ? 'primary' : ''} onClick={() => setRange(r)}>{r[0].toUpperCase() + r.slice(1)}</button>
+          ))}
+          <input type="date" value={day} onChange={e => { setDay(e.target.value); setRange('date') }} />
+          <ExportMenu
+            onCsv={() => exportCsv('sales', sales.map(s => ({
+              date: new Date(s.created_at).toLocaleString('en-GB'),
+              customer: s.customers?.name ?? 'Walk-in',
+              mobile: s.customers?.phone,
+              items: s.sale_items.map(i => `${i.products?.name ?? 'Item'} x ${i.qty}`).join('; '),
+              total: s.total
+            })))}
+            onPdf={() => exportTablePdf(
+              'Shakoria Dawa Khana — Sales',
+              `${range.toUpperCase()} · ${sales.length} bills · Total Rs ${total.toLocaleString()}`,
+              [
+                { label: 'Date & Time', width: 0.24 },
+                { label: 'Customer', width: 0.20 },
+                { label: 'Items', width: 0.42 },
+                { label: 'Total', width: 0.14 }
+              ],
+              sales.map(s => [
+                new Date(s.created_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' }),
+                s.customers?.name ?? 'Walk-in',
+                s.sale_items.map(i => `${i.products?.name ?? 'Item'} x ${i.qty}`).join(', '),
+                `Rs ${s.total}`
+              ]),
+              `sales-${new Date().toLocaleDateString('en-CA')}.pdf`
+            )}
+          />
           <span className="total">Rs {total.toLocaleString()} from {sales.length} bills</span>
         </div>
         <div className="table">
@@ -54,13 +99,13 @@ export default function Sales({ admin }) {
             <tbody>
               {sales.map(s => (
                 <tr key={s.id}>
-                  <td>{new Date(s.created_at).toLocaleTimeString('en-PK', { timeStyle: 'short' })}</td>
+                  <td>{new Date(s.created_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</td>
                   <td>{s.customers?.name ?? 'Walk-in'}</td>
                   <td>{s.sale_items.map(i => `${i.products.name} × ${i.qty}`).join(', ')}</td>
                   <td>Rs {s.total}</td>
                   <td>
                     <button onClick={() => printReceipt(rows(s))}>Print</button>{' '}
-                    {s.customers && <button onClick={() => whatsapp(s)}>Send PDF</button>}{' '}
+                    <button onClick={() => viewPdf(s)}>View PDF</button>{' '}
                     {admin && <button onClick={() => remove(s)}>Delete</button>}
                   </td>
                 </tr>

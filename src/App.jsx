@@ -4,8 +4,12 @@ import Billing from './Billing'
 import Sales from './Sales'
 import Report from './Report'
 import Customers from './Customers'
+import Dashboard from './Dashboard'
 import './App.css'
+import { exportCsv } from './csv'
+import { exportTablePdf } from './pdf'
 import { uploadPhoto } from './photo'
+import ExportMenu from './ExportMenu'
 
 export const supabase = createClient(
   import.meta.env.VITE_SUPABASE_URL,
@@ -21,35 +25,88 @@ function savedSession() {
 const blank = { size: '', price: '', stock: '' }
 const empty = { name: '', name_ur: '', unit: 'piece', sizes: [blank] }
 
+function ThemeToggle({ theme, toggle, floating }) {
+  const dark = theme === 'dark'
+  return (
+    <button
+      type="button"
+      className={`theme-toggle ${dark ? 'is-dark' : ''} ${floating ? 'floating' : ''}`}
+      onClick={toggle}
+      aria-label={`Switch to ${dark ? 'light' : 'dark'} theme`}
+      title={`Switch to ${dark ? 'light' : 'dark'} theme`}
+    >
+      <span className="toggle-track">
+        <span className="toggle-knob">{dark ? '🌙' : '☀️'}</span>
+      </span>
+      <span className="toggle-label">{dark ? 'Dark' : 'Light'}</span>
+    </button>
+  )
+}
+
 export default function App() {
   const [session, setSession] = useState(null)
   const [page, setPage] = useState('bill')
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light')
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    localStorage.setItem('theme', theme)
+  }, [theme])
+
+  const toggleTheme = () => setTheme(t => (t === 'dark' ? 'light' : 'dark'))
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session ?? savedSession()))
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s ?? savedSession()))
     return () => data.subscription.unsubscribe()
   }, [])
 
-  if (!session) return <Login />
+  useEffect(() => {
+    if (!session) return
+    supabase.from('shop_settings').select('*').eq('id', 1).maybeSingle()
+      .then(({ data }) => {
+        if (data) localStorage.setItem('shopSettings', JSON.stringify(data))
+      })
+  }, [session])
+
+  if (!session) return <Login theme={theme} toggleTheme={toggleTheme} />
   const admin = session.user.app_metadata?.role === 'owner'
   const tab = (id, label) => (
-    <button className={page === id ? 'on' : ''} onClick={() => setPage(id)}>{label}</button>
+    <button className={page === id ? 'on' : ''} onClick={() => { setPage(id); setMenuOpen(false) }}>{label}</button>
   )
   return (
     <div className="shell">
-      <nav className="side">
+      <button
+        type="button"
+        className={`mobile-menu-btn ${menuOpen ? 'open' : ''}`}
+        aria-label="Toggle menu"
+        onClick={() => setMenuOpen(v => !v)}
+      >
+        <span /><span /><span />
+      </button>
+      {menuOpen && <div className="side-backdrop" onClick={() => setMenuOpen(false)} />}
+      <nav className={`side ${menuOpen ? 'open' : ''}`}>
+        <span className="handle">☰</span>
+        <div className="profile">
+          <span className="avatar">{session.user.email[0].toUpperCase()}</span>
+          <div><strong>{session.user.email.split('@')[0]}</strong><small>{admin ? 'Admin' : 'Employee'}</small></div>
+          <button className="out" title="Logout" aria-label="Logout" onClick={() => window.confirm('Logout?') && supabase.auth.signOut()}>⏻</button>
+        </div>
+        <ThemeToggle theme={theme} toggle={toggleTheme} />
         <h2>Shakoria Dawa Khana</h2>
         {tab('bill', 'New bill')}
         {tab('sales', 'Sales')}
         {tab('customers', 'Customers')}
-        {tab('products', 'Products')}
+        {tab('products', 'Stock')}
         {admin && tab('report', 'Report')}
-        <button className="out" onClick={() => supabase.auth.signOut()}>Logout</button>
+        {admin && tab('dashboard', 'Dashboard')}
       </nav>
       <main className="page">
         {page === 'bill' && <Billing />}
         {page === 'sales' && <Sales admin={admin} />}
         {page === 'report' && admin && <Report />}
+        {page === 'dashboard' && admin && <Dashboard user={session.user} />}
         {page === 'customers' && <Customers admin={admin} />}
         {page === 'products' && <Products user={session.user} />}
       </main>
@@ -57,21 +114,31 @@ export default function App() {
   )
 }
 
-function Login() {
-  const [email, setEmail] = useState('')
+function Login({ theme, toggleTheme }) {
+  const [email, setEmail] = useState(localStorage.getItem('email') || '')
   const [password, setPassword] = useState('')
+  const [remember, setRemember] = useState(true)
+  const [show, setShow] = useState(false)
   async function login(e) {
     e.preventDefault()
     const { error } = await supabase.auth.signInWithPassword({ email, password })
-    if (error) alert(error.message)
+    if (error) return alert(error.message)
+    if (remember) localStorage.setItem('email', email)
+    else localStorage.removeItem('email')
   }
   return (
-    <form onSubmit={login} className="login">
-      <h1>Shakoria Dawa Khana</h1>
-      <input type="email" required placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
-      <input type="password" required placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
-      <button className="primary">Login</button>
-    </form>
+    <div className="welcome">
+      <ThemeToggle theme={theme} toggle={toggleTheme} floating />
+      <form onSubmit={login} className="login">
+        <img src="/icon.svg" alt="" width="72" height="72" />
+        <h1>Shakoria Dawa Khana</h1>
+        <input name="email" type="email" autoComplete="username" required placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
+        <input name="password" type={show ? 'text' : 'password'} autoComplete="current-password" required placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
+        <label><input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} /> Show password</label>
+        <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Remember my email</label>
+        <button className="primary">Login</button>
+      </form>
+    </div>
   )
 }
 
@@ -136,7 +203,31 @@ function Products({ user }) {
 
   return (
     <>
-      <h1>Products</h1>
+      <h1>Stock</h1>
+      <div className="form">
+        <ExportMenu
+          onCsv={() => exportCsv('stock', list.map(p => ({ product: p.name, size: p.size, price: p.price, unit: p.unit, stock: p.stock })))}
+          onPdf={() => exportTablePdf(
+            'Shakoria Dawa Khana — Stock Report',
+            `Generated on ${new Date().toLocaleDateString('en-GB')} · ${list.length} active products`,
+            [
+              { label: 'Product', width: 0.42 },
+              { label: 'Size', width: 0.14 },
+              { label: 'Price (Rs)', width: 0.16 },
+              { label: 'Stock', width: 0.16 },
+              { label: 'Status', width: 0.12 }
+            ],
+            list.map(p => [
+              p.name,
+              p.size || '-',
+              `Rs ${p.price}`,
+              `${Number(p.stock)} ${p.unit}`,
+              Number(p.stock) <= Number(p.low_stock) ? 'LOW' : 'OK'
+            ]),
+            `stock-${new Date().toLocaleDateString('en-CA')}.pdf`
+          )}
+        />
+      </div>
         <form onSubmit={save} className="form">
           <input required placeholder="Name" value={form.name} onChange={set('name')} />
           <input className="ur" dir="rtl" placeholder="اردو نام" value={form.name_ur} onChange={set('name_ur')} />
