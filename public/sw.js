@@ -17,7 +17,7 @@ self.addEventListener('activate', event => event.waitUntil(self.clients.claim())
 self.addEventListener('fetch', event => {
   const { request } = event
   const url = new URL(request.url)
-  const ours = url.origin === location.origin || url.hostname.startsWith('fonts.')
+  const ours = url.origin === location.origin || url.hostname.startsWith('fonts.') || url.pathname.includes('/object/public/product-images/')
   if (request.method !== 'GET' || !ours) return
   event.respondWith((async () => {
     const cache = await caches.open(CACHE)

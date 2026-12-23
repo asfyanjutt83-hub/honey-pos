@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { supabase } from './App'
+import { sendPdf, receiptRows } from './pdf'
 
 const today = () => new Date().toLocaleDateString('en-CA') // 2026-12-23
 const amount = i => Math.round(i.qty * i.price * 100) / 100
 
-export default function Sales() {
+export default function Sales({ admin }) {
   const [day, setDay] = useState(today)
   const [sales, setSales] = useState([])
   const [bill, setBill] = useState(null)
@@ -25,19 +26,23 @@ export default function Sales() {
 
   const total = sales.reduce((sum, s) => sum + Number(s.total), 0)
 
+  async function remove(s) {
+    if (!window.confirm(`Delete bill of Rs ${s.total}? This cannot be undone.`)) return
+    const { error } = await supabase.rpc('delete_sale', { p_id: s.id })
+    if (error) return alert(error.message)
+    setSales(list => list.filter(x => x.id !== s.id))
+    setBill(null)
+  }
+
   function print(s) {
     flushSync(() => setBill(s))
     window.print()
   }
 
   function whatsapp(s) {
-    const text = [
-      '*Shakoria Dawa Khana*',
-      ...s.sale_items.map(i => `${i.products.name}: ${i.qty} ${i.products.unit} = Rs ${amount(i)}`),
-      `*Total: Rs ${s.total}*`,
-      'Shukriya!'
-    ].join('\n')
-    return `https://wa.me/${s.customers.phone}?text=${encodeURIComponent(text)}`
+    const lines = s.sale_items.map(i => ({ name: i.products.name, qty: i.qty, unit: i.products.unit, amount: amount(i) }))
+    const date = new Date(s.created_at).toLocaleString('en-PK')
+    sendPdf(s.customers.phone, 'Shakoria Dawa Khana: aap ki receipt', receiptRows(date, s.customers.name, lines, s.total))
   }
 
   return (
@@ -60,7 +65,8 @@ export default function Sales() {
                   <td>Rs {s.total}</td>
                   <td>
                     <button onClick={() => print(s)}>Print</button>{' '}
-                    {s.customers && <a href={whatsapp(s)} target="_blank" rel="noreferrer">WhatsApp</a>}
+                    {s.customers && <button onClick={() => whatsapp(s)}>Send PDF</button>}{' '}
+                    {admin && <button onClick={() => remove(s)}>Delete</button>}
                   </td>
                 </tr>
               ))}

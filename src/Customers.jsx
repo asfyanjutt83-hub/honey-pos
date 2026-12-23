@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './App'
+import { sendPdf } from './pdf'
 
 const types = ['all', 'new', 'regular', 'monthly', 'occasional']
 
-export default function Customers() {
+export default function Customers({ admin }) {
   const [list, setList] = useState([])
   const [type, setType] = useState('all')
   const [search, setSearch] = useState('')
@@ -13,18 +14,46 @@ export default function Customers() {
       .then(({ data, error }) => error ? alert(error.message) : setList(data))
   }, [])
 
+  async function remove(c) {
+    if (!window.confirm(`Delete customer ${c.name}? Old bills will stay.`)) return
+    const { error } = await supabase.from('customers').delete().eq('id', c.id)
+    if (error) alert(error.message)
+    else setList(all => all.filter(x => x.id !== c.id))
+  }
+
+  const [form, setForm] = useState(null)
+
+  async function save(e) {
+    e.preventDefault()
+    const phone = form.phone.replace(/\D/g, '').replace(/^0/, '92')
+    if (!/^923\d{9}$/.test(phone)) return alert('Check mobile number')
+    const changes = { name: form.name.trim(), phone }
+    const { error } = await supabase.from('customers').update(changes).eq('id', form.id)
+    if (error) return alert(error.code === '23505' ? 'Another customer has this number' : error.message)
+    setList(all => all.map(c => c.id === form.id ? { ...c, ...changes } : c))
+    setForm(null)
+  }
+
   const shown = list.filter(c =>
     (type === 'all' || c.type === type) &&
     `${c.name} ${c.phone}`.toLowerCase().includes(search.toLowerCase()))
 
   const reminder = c => {
     const text = `Assalam o Alaikum ${c.name}, Shakoria Dawa Khana se. Agar aap ko dobara kisi cheez ki zaroorat ho to humein message karein. Shukriya!`
-    return `https://wa.me/${c.phone}?text=${encodeURIComponent(text)}`
+    sendPdf(c.phone, text, [text])
   }
 
   return (
     <>
       <h1>Customers</h1>
+      {form && (
+        <form onSubmit={save} className="form">
+          <input required placeholder="Name" value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} />
+          <input required inputMode="tel" placeholder="Mobile" value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} />
+          <button className="primary">Save changes</button>
+          <button type="button" onClick={() => setForm(null)}>Cancel</button>
+        </form>
+      )}
       <div className="form">
         <input placeholder="Search name or number" value={search} onChange={e => setSearch(e.target.value)} />
         {types.map(t => (
@@ -43,7 +72,9 @@ export default function Customers() {
                 <td>{c.phone}</td>
                 <td>{c.type}</td>
                 <td>{c.last_visit ? new Date(c.last_visit).toLocaleDateString('en-GB') : '-'}</td>
-                <td><a href={reminder(c)} target="_blank" rel="noreferrer">Send reminder</a></td>
+                <td><button onClick={() => reminder(c)}>Send reminder</button>{' '}
+                  <button onClick={() => { setForm({ id: c.id, name: c.name, phone: c.phone }); window.scrollTo(0, 0) }}>Edit</button>{' '}
+                  {admin && <button onClick={() => remove(c)}>Delete</button>}</td>
               </tr>
             ))}
           </tbody>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './App'
+import { sendPdf, receiptRows } from './pdf'
 import { keep, offline, pending, send, sync } from './offline'
 
 // 0300-1234567 -> 923001234567
@@ -71,19 +72,13 @@ export default function Billing() {
         data = Math.round(total * 100) / 100
         saved = false
       }
-      const text = [
-        '*Shakoria Dawa Khana*',
-        ...cart.map(i => `${i.name}: ${i.qty} ${i.unit} = Rs ${lineTotal(i)}`),
-        `*Total: Rs ${data}*`,
-        'Shukriya!'
-      ].join('\n')
       setDone({
         total: data,
         offline: !saved,
         date: new Date().toLocaleString('en-PK'),
         customer: name,
         lines: cart.map(i => ({ id: i.id, name: i.name, qty: i.qty, unit: i.unit, amount: lineTotal(i) })),
-        link: number && `https://wa.me/${number}?text=${encodeURIComponent(text)}` })
+        number })
       setCart([])
       setName('')
       setPhone('')
@@ -107,6 +102,7 @@ export default function Billing() {
         <div className="grid">
           {shown.map(p => (
             <button key={p.id} className={cart.some(i => i.id === p.id) ? 'item in' : 'item'} onClick={() => addItem(p)}>
+              {p.image_url && <img className="photo" src={p.image_url} crossOrigin="anonymous" alt="" />}
               <span className="ur">{p.name_ur}</span>
               <span>{p.name}</span>
               <span>Rs {p.price} / {p.unit}</span>
@@ -157,7 +153,9 @@ export default function Billing() {
             <p>Shukriya!</p>
           </div>
         )}
-        {done?.link && <a className="wa" href={done.link} target="_blank" rel="noreferrer">Send on WhatsApp</a>}
+        {done?.number && !done.offline && (
+          <button className="primary" onClick={() => sendPdf(done.number, 'Shakoria Dawa Khana: aap ki receipt', receiptRows(done.date, done.customer, done.lines, done.total))}>Send PDF on WhatsApp</button>
+        )}
       </aside>
     </div>
   )
