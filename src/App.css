@@ -48,16 +48,15 @@ th,td { padding:12px 14px; text-align:left; border-bottom:1px solid var(--leaf);
   .bill { position:static; }
 }
 
-.receipt { display:none; }
-@media print {
-  @page { margin:4mm; }
-  body * { visibility:hidden; }
-  .receipt, .receipt * { visibility:visible; }
-  .receipt { display:block; position:absolute; top:0; left:0; width:72mm; color:#000; font-size:13px; text-align:center; }
-  .receipt .row { text-align:left; flex-wrap:nowrap; }
-  .bill { position:static; }
-}
-@media print { .noprint, .side { display:none !important; } }
 @media (max-width:900px) { .side { overflow-x:auto; } .side button { white-space:nowrap; flex-shrink:0; } }
 .photo { width:100%; height:110px; object-fit:cover; border-radius:8px; }
 .thumb { width:44px; height:44px; object-fit:cover; border-radius:6px; vertical-align:middle; }
+.slip { display:none; }
+@media print {
+  @page { margin:0; }
+  body { background:#fff; }
+  body > :not(.slip) { display:none !important; }
+  body > .slip { display:block !important; width:72mm !important; }
+}
+.card { background:#fff; border-radius:12px; border-bottom:5px solid var(--green); padding:10px; display:flex; flex-direction:column; gap:6px; }
+.size { flex-basis:100%; margin:0; }

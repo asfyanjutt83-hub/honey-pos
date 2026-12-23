@@ -18,7 +18,8 @@ function savedSession() {
   return key ? JSON.parse(localStorage.getItem(key)) : null
 }
 
-const empty = { name: '', name_ur: '', unit: 'piece', price: '', stock: '' }
+const blank = { size: '', price: '', stock: '' }
+const empty = { name: '', name_ur: '', unit: 'piece', sizes: [blank] }
 
 export default function App() {
   const [session, setSession] = useState(null)
@@ -94,19 +95,26 @@ function Products({ user }) {
     setEditId(null)
     setPhoto(null)
   }
+  const setSize = (n, key, value) => setForm({ ...form, sizes: form.sizes.map((s, i) => i === n ? { ...s, [key]: value } : s) })
   async function save(e) {
     e.preventDefault()
-    const row = {
-      name: form.name, name_ur: form.name_ur, unit: form.unit,
-      price: Number(form.price), stock: Number(form.stock)
-    }
+    const name = form.name.trim()
+    let image_url
     try {
-      if (photo) row.image_url = await uploadPhoto(photo)
+      image_url = photo ? await uploadPhoto(photo) : list.find(p => p.name.split(' (')[0] === name)?.image_url
     } catch (err) {
       return alert('Picture not uploaded: ' + err.message)
     }
+    const rows = form.sizes.map(s => {
+      const size = s.size.trim()
+      return {
+        name: size ? `${name} (${size})` : name, size: size || null,
+        name_ur: form.name_ur, unit: form.unit, price: Number(s.price), stock: Number(s.stock),
+        ...(image_url && { image_url })
+      }
+    })
     const table = supabase.from('products')
-    const { error } = editId ? await table.update(row).eq('id', editId) : await table.insert(row)
+    const { error } = editId ? await table.update(rows[0]).eq('id', editId) : await table.insert(rows)
     if (error) return alert(error.message)
     reset()
     load()
@@ -119,7 +127,10 @@ function Products({ user }) {
   }
   function edit(p) {
     setEditId(p.id)
-    setForm({ name: p.name, name_ur: p.name_ur ?? '', unit: p.unit, price: p.price, stock: p.stock })
+    setForm({
+      name: p.size ? p.name.replace(` (${p.size})`, '') : p.name, name_ur: p.name_ur ?? '', unit: p.unit,
+      sizes: [{ size: p.size ?? '', price: p.price, stock: p.stock }]
+    })
     window.scrollTo(0, 0)
   }
 
@@ -133,8 +144,15 @@ function Products({ user }) {
             <option value="piece">Piece</option>
             <option value="kg">Kg</option>
           </select>
-          <input required type="number" min="0" step="0.01" placeholder="Price (Rs)" value={form.price} onChange={set('price')} />
-          <input required type="number" step="0.001" placeholder="Stock" value={form.stock} onChange={set('stock')} />
+          {form.sizes.map((s, n) => (
+            <div key={n} className="form size">
+              <input placeholder="Size, e.g. 250g" value={s.size} required={form.sizes.length > 1} onChange={e => setSize(n, 'size', e.target.value)} />
+              <input required type="number" min="0" step="0.01" placeholder="Price (Rs)" value={s.price} onChange={e => setSize(n, 'price', e.target.value)} />
+              <input required type="number" step="0.001" placeholder="Stock" value={s.stock} onChange={e => setSize(n, 'stock', e.target.value)} />
+              {form.sizes.length > 1 && <button type="button" onClick={() => setForm({ ...form, sizes: form.sizes.filter((_, i) => i !== n) })}>✕</button>}
+            </div>
+          ))}
+          {!editId && <button type="button" onClick={() => setForm({ ...form, sizes: [...form.sizes, blank] })}>+ Add size</button>}
           <label>Picture <input key={photo ? 'on' : 'off'} type="file" accept="image/*" onChange={e => setPhoto(e.target.files[0] ?? null)} /></label>
           <button className="primary">{editId ? 'Save changes' : 'Add product'}</button>
           {editId && <button type="button" onClick={reset}>Cancel</button>}

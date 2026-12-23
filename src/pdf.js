@@ -1,25 +1,81 @@
 import { jsPDF } from 'jspdf'
 import html2canvas from 'html2canvas'
+
 import { supabase } from './App'
 
-// A row is a text, or [left, right]. Drawn as a picture so Urdu shows correctly.
+// Change shop details here
+const SHOP = {
+  name: 'Shakoria Dawa Khana',
+  tag: 'Pure Golden Honey & Herbal Products',
+  address: 'Canal Road, Tahta Pull, Street No. 19, Farooqabad, Faisalabad',
+  phone: '+92 323 7284877',
+  footer: 'Delivery all over Pakistan by TCS (Cash on Delivery)'
+}
+
+const LINE = 'border-top:1px solid #000;margin:6px 0'
+const COLUMNS = 'display:grid;grid-template-columns:1fr 46px 46px 58px;gap:4px;text-align:right;padding:3px 0'
+
+function el(text, css) {
+  const node = document.createElement('div')
+  node.textContent = text
+  node.style.cssText = css
+  return node
+}
+
+function columns(cells, css = '') {
+  const line = el('', COLUMNS + ';' + css)
+  cells.forEach((text, i) => line.append(el(text, i ? 'white-space:nowrap' : 'text-align:left')))
+  return line
+}
+
+// One receipt design, used for both the printer and the PDF
+function slip(rows) {
+  const box = el('', 'width:272px;margin:0 auto;padding:8px 4px;background:#fff;color:#000;font:13px/1.45 Arial;text-align:center')
+  box.append(
+    el(SHOP.name, 'font-size:22px;font-weight:700'),
+    el(SHOP.tag, 'font-size:12px'),
+    el('', 'border-top:3px double #000;margin:8px 0 6px')
+  )
+  let inItems = false
+  for (const row of rows) {
+    if (row.name) {
+      if (!inItems) box.append(el('', LINE), columns(['Item', 'Qty', 'Rate', 'Amount'], 'font-weight:700'), el('', LINE))
+      inItems = true
+      const unit = row.unit === 'piece' ? 'pc' : row.unit
+      const rate = Math.round(row.amount / row.qty * 100) / 100
+      box.append(columns([row.name, `${Number(row.qty)} ${unit}`, rate, row.amount]))
+    } else if (Array.isArray(row)) {
+      const total = row[0] === 'Total'
+      if (total) box.append(el('', LINE))
+      const line = el('', 'display:flex;justify-content:space-between;gap:10px;text-align:left;padding:2px 0' +
+        (total ? ';font-size:18px;font-weight:700' : ''))
+      line.append(el(row[0], ''), el(row[1], 'text-align:right'))
+      box.append(line)
+      if (total) box.append(el('', LINE))
+    } else {
+      box.append(el(row, 'padding:2px 0'))
+    }
+  }
+  box.append(
+    el('Shukriya! Phir tashreef laiye', 'font-weight:700;margin-top:8px'),
+    el('', LINE),
+    el(SHOP.address, 'font-size:11px'),
+    el(`Phone: ${SHOP.phone}`, 'font-size:13px;font-weight:700'),
+    el(SHOP.footer, 'font-size:11px')
+  )
+  return box
+}
+
 export async function makePdf(rows, width = 80) {
   let pdf
   for (let from = 0; from < rows.length; from += 30) {
-    const box = document.createElement('div')
-    box.style.cssText = `position:fixed;left:-9999px;top:0;width:${width * 4}px;padding:16px;background:#fff;color:#000;font:14px Arial`
-    for (const row of ['Shakoria Dawa Khana', ...rows.slice(from, from + 30)]) {
-      const line = document.createElement('div')
-      line.style.cssText = 'display:flex;justify-content:space-between;gap:12px;padding:5px 0;border-bottom:1px dashed #999'
-      for (const text of [].concat(row)) {
-        const part = document.createElement('span')
-        part.textContent = text
-        line.append(part)
-      }
-      box.append(line)
-    }
+    const box = slip(rows.slice(from, from + 30))
+    box.style.position = 'fixed'
+    box.style.left = '-9999px'
+    box.style.top = '0'
+    if (width > 80) box.style.width = '760px'
     document.body.append(box)
-    const canvas = await html2canvas(box, { scale: 2 })
+    const canvas = await html2canvas(box, { scale: 3 })
     box.remove()
     const height = canvas.height * width / canvas.width
     const side = width > height ? 'l' : 'p'
@@ -30,26 +86,41 @@ export async function makePdf(rows, width = 80) {
   return pdf
 }
 
+export function printReceipt(rows) {
+  document.querySelector('.slip')?.remove()
+  document.getElementById('slip-page')?.remove()
+  const box = slip(rows)
+  document.body.append(box)
+  box.className = 'slip' // no page size set, so it starts at the top of the paper
+  window.print()
+}
+
 export const receiptRows = (date, customer, lines, total) => [
-  date, customer || 'Walk-in',
-  ...lines.map(l => [`${l.name} (${l.qty} ${l.unit})`, `Rs ${l.amount}`]),
-  ['Total', `Rs ${total}`], 'Shukriya!'
+  ['Date', date],
+  ...lines,
+  ['Total', `Rs ${total}`]
 ]
 
-// Uploads the PDF privately and opens WhatsApp with its link
+// Uploads the PDF and returns a WhatsApp link with the bill typed
+export async function whatsappLink(number, message, rows) {
+  const pdf = await makePdf(rows)
+  const path = `${crypto.randomUUID().replaceAll('-', '').slice(0, 16)}.pdf`
+  const files = supabase.storage.from('receipts')
+  const { error } = await files.upload(path, pdf.output('blob'), { contentType: 'application/pdf' })
+  if (error) throw error
+  const details = rows.flatMap(r =>
+    r.name ? [`${r.name}: ${r.qty} ${r.unit} = Rs ${r.amount}`]
+      : Array.isArray(r) ? [r[0] === 'Total' ? `*Total: ${r[1]}*` : `${r[0]}: ${r[1]}`] : [])
+  const text = [message, ...details, '', `PDF: ${files.getPublicUrl(path).data.publicUrl}`].join('\n')
+  return `https://wa.me/${number}?text=${encodeURIComponent(text)}`
+}
+
 export async function sendPdf(number, message, rows) {
   const tab = window.open('', '_blank') // opened first so the browser does not block it
   try {
-    const pdf = await makePdf(rows)
-    const path = `${crypto.randomUUID()}.pdf`
-    const files = supabase.storage.from('receipts')
-    const up = await files.upload(path, pdf.output('blob'), { contentType: 'application/pdf' })
-    if (up.error) throw up.error
-    const { data, error } = await files.createSignedUrl(path, 60 * 60 * 24 * 365)
-    if (error) throw error
-    tab.location = `https://wa.me/${number}?text=${encodeURIComponent(`${message}\n${data.signedUrl}`)}`
+    tab.location = await whatsappLink(number, message, rows)
   } catch (e) {
     tab?.close()
-    alert('Could not send PDF: ' + e.message)
+    alert('Could not send: ' + e.message)
   }
 }

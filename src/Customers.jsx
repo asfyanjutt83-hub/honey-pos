@@ -39,7 +39,7 @@ export default function Customers({ admin }) {
     `${c.name} ${c.phone}`.toLowerCase().includes(search.toLowerCase()))
 
   const reminder = c => {
-    const text = `Assalam o Alaikum ${c.name}, Shakoria Dawa Khana se. Agar aap ko dobara kisi cheez ki zaroorat ho to humein message karein. Shukriya!`
+    const text = `Assalam o Alaikum${c.name === 'Customer' ? '' : ` ${c.name}`}, Shakoria Dawa Khana se. Agar aap ko dobara kisi cheez ki zaroorat ho to humein message karein. Shukriya!`
     sendPdf(c.phone, text, [text])
   }
 
