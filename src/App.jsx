@@ -108,13 +108,13 @@ export default function App() {
         {tab('sales', 'Sales')}
         {tab('customers', 'Customers')}
         {tab('products', 'Stock')}
-        {admin && tab('report', 'Report')}
+        {tab('report', 'Report')}
         {admin && tab('dashboard', 'Dashboard')}
       </nav>
       <main className="page">
         {page === 'bill' && <Billing />}
         {page === 'sales' && <Sales admin={admin} />}
-        {page === 'report' && admin && <Report />}
+        {page === 'report' && <Report />}
         {page === 'dashboard' && admin && <Dashboard user={session.user} />}
         {page === 'customers' && <Customers admin={admin} />}
         {page === 'products' && <Products user={session.user} />}
