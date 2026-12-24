@@ -1,7 +1,14 @@
 import { supabase } from './App'
 
 const KEY = 'pendingBills'
-export const pending = () => JSON.parse(localStorage.getItem(KEY) || '[]')
+export const pending = () => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || '[]')
+    return Array.isArray(raw) ? raw : []
+  } catch {
+    return []
+  }
+}
 function store(list) {
   localStorage.setItem(KEY, JSON.stringify(list))
   window.dispatchEvent(new Event('pending'))
@@ -13,13 +20,22 @@ export const offline = e => !navigator.onLine || /fetch|network/i.test(e.message
 export async function send(bill) {
   let customer = null
   if (bill.number) {
+    const payload = {
+      phone: bill.number,
+      ...(bill.name ? { name: bill.name } : {})
+    }
     const found = await supabase.from('customers').select('id').eq('phone', bill.number).maybeSingle()
     if (found.error) throw found.error
     customer = found.data
-    if (customer && bill.name) await supabase.from('customers').update({ name: bill.name }).eq('id', customer.id)
+    if (customer && bill.name) {
+      await supabase.from('customers').update({ name: bill.name }).eq('id', customer.id)
+    }
     if (!customer) {
-      const made = await supabase.from('customers')
-        .insert({ name: bill.name || 'Customer', phone: bill.number }).select('id').single()
+      const made = await supabase
+        .from('customers')
+        .upsert({ name: bill.name || 'Customer', ...payload }, { onConflict: 'phone' })
+        .select('id')
+        .single()
       if (made.error) throw made.error
       customer = made.data
     }

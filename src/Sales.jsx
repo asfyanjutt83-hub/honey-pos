@@ -98,6 +98,7 @@ export default function Sales({ admin }) {
       const doc = await makePdf(rows(s))
       const url = URL.createObjectURL(doc.output('blob'))
       tab.location = url
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
     } catch (e) {
       tab?.close()
       alert('Could not open PDF: ' + e.message)
@@ -161,7 +162,7 @@ export default function Sales({ admin }) {
                 <tr key={s.id}>
                   <td>{new Date(s.created_at).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</td>
                   <td>{s.customers?.name ?? 'Walk-in'}</td>
-                  <td>{s.sale_items.map(i => `${i.products.name} × ${i.qty}`).join(', ')}</td>
+                  <td>{s.sale_items.map(i => `${i.products?.name ?? 'Item'} × ${i.qty}`).join(', ')}</td>
                   <td>Rs {s.total}</td>
                   <td>
                     <button onClick={() => reprintSale(s)}>Print</button>{' '}

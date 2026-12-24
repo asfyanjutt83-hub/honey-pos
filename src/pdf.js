@@ -186,7 +186,8 @@ function slip(rows) {
   box.append(
     qr(qrUrl),
     ...(SHOP.qr_label_en ? [el(SHOP.qr_label_en, 'font-size:11px;font-weight:700;margin-top:2px')] : []),
-    ...(SHOP.qr_label_ur ? [el(SHOP.qr_label_ur, `font-family:${URDU_FONT};font-size:12px;font-weight:700;line-height:1.6;direction:rtl`)] : [])
+    ...(SHOP.qr_label_ur ? [el(SHOP.qr_label_ur, `font-family:${URDU_FONT};font-size:12px;font-weight:700;line-height:1.6;direction:rtl`)] : []),
+    el('POS System by AMB Enterprise', 'font-size:10px;font-weight:700;margin-top:6px;padding-top:4px;border-top:1px dashed #000')
   )
 
   return box

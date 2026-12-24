@@ -195,7 +195,7 @@ async function bridgeFetch(path, { method = 'GET', body, timeoutMs = 8000, auth 
 
 export async function checkBridgeHealth(baseUrl) {
   const data = await bridgeFetch('/health', { auth: false, timeoutMs: 4000, baseUrl })
-  if (!baseUrl && Array.isArray(data?.usable_ips)) {
+  if (Array.isArray(data?.usable_ips)) {
     saveBridgeConfig({ knownIps: data.usable_ips.map(i => i.ip).filter(Boolean) })
   }
   return data
