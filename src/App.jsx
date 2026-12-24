@@ -19,8 +19,12 @@ export const supabase = createClient(
 
 // Keeps staff logged in when the app is opened without internet
 function savedSession() {
-  const key = Object.keys(localStorage).find(k => k.endsWith('-auth-token'))
-  return key ? JSON.parse(localStorage.getItem(key)) : null
+  try {
+    const key = Object.keys(localStorage).find(k => k.endsWith('-auth-token'))
+    return key ? JSON.parse(localStorage.getItem(key)) : null
+  } catch {
+    return null
+  }
 }
 
 const blank = { size: '', price: '', stock: '' }
@@ -160,7 +164,10 @@ function Products({ user }) {
     if (error) alert(error.message)
     else setList(data)
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    const timer = setTimeout(() => { load() }, 0)
+    return () => clearTimeout(timer)
+  }, [])
 
   function reset() {
     setForm(empty)

@@ -83,9 +83,14 @@ export default function Billing() {
   useEffect(() => {
     const count = () => setWaiting(pending().length)
     window.addEventListener('pending', count)
-    load()
-    sync()
-    return () => window.removeEventListener('pending', count)
+    const timer = setTimeout(() => {
+      load()
+      sync()
+    }, 0)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('pending', count)
+    }
   }, [])
 
   const defaultDelivery = Number(getShop().delivery_fee ?? 250)

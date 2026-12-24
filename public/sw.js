@@ -1,4 +1,5 @@
-const CACHE = 'pos-v1'
+const CACHE = 'pos-v2'
+const PRECACHE = ['/', '/manifest.webmanifest', '/icon.svg', '/favicon.svg']
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
@@ -6,12 +7,18 @@ self.addEventListener('install', event => {
     const page = await fetch('/', { cache: 'reload' })
     const html = await page.clone().text()
     await cache.put('/', page)
-    await cache.addAll(html.match(/\/assets\/[^"']+/g) || [])
+    await cache.addAll([...PRECACHE.slice(1), ...(html.match(/\/assets\/[^"']+/g) || [])])
     self.skipWaiting()
   })())
 })
 
-self.addEventListener('activate', event => event.waitUntil(self.clients.claim()))
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys()
+    await Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
+    await self.clients.claim()
+  })())
+})
 
 // Internet first, saved copy if there is no internet. Database requests are never saved.
 self.addEventListener('fetch', event => {

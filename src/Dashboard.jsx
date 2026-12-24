@@ -193,7 +193,9 @@ export default function Dashboard({ user, onShopSaved }) {
         { delivery: Number(shop.delivery_fee ?? 250), discount: 0 }
       )
       const doc = await makePdf(sample, Number(shop.paper_mm) || 80)
-      tab.location = URL.createObjectURL(doc.output('blob'))
+      const url = URL.createObjectURL(doc.output('blob'))
+      tab.location = url
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
     } catch (e) {
       tab?.close()
       alert('Could not preview receipt: ' + e.message)
