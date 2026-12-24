@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from './App'
-import { getShop, makePdf, receiptRows } from './pdf'
+import { getShop, makePdf, printReceiptSilent, receiptRows } from './pdf'
+import {
+  checkBridgeHealth,
+  clearBridgePairing,
+  getBridgeConfig,
+  listBridgePrinters,
+  pairBridgeDevice,
+  requestLocalPairingCode,
+  saveBridgeConfig,
+} from './printBridge'
 import { pending, sync } from './offline'
 
 export default function Dashboard({ user, onShopSaved }) {
@@ -14,6 +23,14 @@ export default function Dashboard({ user, onShopSaved }) {
   const [queued, setQueued] = useState(() => pending())
   const [editUser, setEditUser] = useState(null)
   const [invite, setInvite] = useState({ email: '', password: '', full_name: '' })
+  const [bridge, setBridge] = useState(getBridgeConfig)
+  const [bridgeHealth, setBridgeHealth] = useState(null)
+  const [bridgePrinters, setBridgePrinters] = useState([])
+  const [pairCode, setPairCode] = useState('')
+  const [deviceLabel, setDeviceLabel] = useState('')
+  const [mobileCode, setMobileCode] = useState(null)
+  const [bridgeMsg, setBridgeMsg] = useState('')
+  const [bridgeBusy, setBridgeBusy] = useState(false)
 
   const loadAll = useCallback(async () => {
     const [uRes, sRes, pRes, cRes, bRes] = await Promise.all([
@@ -37,7 +54,7 @@ export default function Dashboard({ user, onShopSaved }) {
 
     if (!sRes.error && sRes.data) {
       const clean = Object.fromEntries(
-        Object.entries(sRes.data).filter(([, v]) => v !== null && v !== undefined && v !== '')
+        Object.entries(sRes.data).filter(([, v]) => v !== null && v !== undefined)
       )
       const merged = { ...getShop(), ...clean }
       setShop(merged)
@@ -125,6 +142,7 @@ export default function Dashboard({ user, onShopSaved }) {
       footer: shop.footer.trim(),
       public_url: (shop.public_url || '').trim().replace(/\/$/, ''),
       delivery_fee: Math.max(0, Number(shop.delivery_fee ?? 250)),
+      tcs_slip: shop.tcs_slip !== false,
       paper_mm: Number(shop.paper_mm) || 80,
       updated_at: new Date().toISOString()
     }
@@ -179,6 +197,114 @@ export default function Dashboard({ user, onShopSaved }) {
     } catch (e) {
       tab?.close()
       alert('Could not preview receipt: ' + e.message)
+    }
+  }
+
+  function updateBridge(patch) {
+    const next = saveBridgeConfig(patch)
+    setBridge(next)
+  }
+
+  async function refreshBridgeStatus() {
+    setBridgeBusy(true)
+    setBridgeMsg('')
+    try {
+      const h = await checkBridgeHealth(bridge.url)
+      setBridgeHealth(h)
+      if (bridge.token) {
+        try {
+          const p = await listBridgePrinters()
+          setBridgePrinters(p.printers || [])
+        } catch {
+          setBridgePrinters([])
+        }
+      }
+    } catch (e) {
+      setBridgeHealth(null)
+      setBridgePrinters([])
+      setBridgeMsg(e.message)
+    } finally {
+      setBridgeBusy(false)
+    }
+  }
+
+  async function pairDesktopOneClick() {
+    setBridgeBusy(true)
+    setBridgeMsg('')
+    try {
+      saveBridgeConfig({ url: bridge.url })
+      const minted = await requestLocalPairingCode(deviceLabel || 'Desktop Chrome POS', bridge.url)
+      const paired = await pairBridgeDevice(minted.pairing_code, deviceLabel || 'Desktop Chrome POS', bridge.url)
+      setBridge(getBridgeConfig())
+      setBridgeMsg(`Paired as ${paired.device_name}`)
+      await refreshBridgeStatus()
+    } catch (e) {
+      setBridgeMsg(e.message)
+    } finally {
+      setBridgeBusy(false)
+    }
+  }
+
+  async function pairWithCode(e) {
+    e.preventDefault()
+    if (!pairCode.trim()) return
+    setBridgeBusy(true)
+    setBridgeMsg('')
+    try {
+      saveBridgeConfig({ url: bridge.url })
+      const paired = await pairBridgeDevice(pairCode.trim(), deviceLabel, bridge.url)
+      setBridge(getBridgeConfig())
+      setPairCode('')
+      setBridgeMsg(`Paired as ${paired.device_name}`)
+      await refreshBridgeStatus()
+    } catch (err) {
+      setBridgeMsg(err.message)
+    } finally {
+      setBridgeBusy(false)
+    }
+  }
+
+  async function generateMobilePairCode() {
+    setBridgeBusy(true)
+    setBridgeMsg('')
+    try {
+      const minted = await requestLocalPairingCode('Mobile POS', bridge.url)
+      const health = bridgeHealth || await checkBridgeHealth(bridge.url)
+      setBridgeHealth(health)
+      setMobileCode({ code: minted.pairing_code, lanIp: health.lan_ip })
+    } catch (e) {
+      setBridgeMsg(e.message)
+    } finally {
+      setBridgeBusy(false)
+    }
+  }
+
+  async function runBridgeTestPrint() {
+    setBridgeBusy(true)
+    setBridgeMsg('')
+    try {
+      localStorage.setItem('shopSettings', JSON.stringify(shop))
+      const sample = receiptRows(
+        new Date(),
+        'Test Customer',
+        [
+          { name: 'Sidr Honey 500g', qty: 1, unit: 'piece', amount: 2500 },
+          { name: 'Kalonji Oil 100ml', qty: 2, unit: 'piece', amount: 1200 },
+        ],
+        3700,
+        'SK-BRIDGE-TEST',
+        { delivery: 0, discount: 0 }
+      )
+      const res = await printReceiptSilent(sample, {
+        receiptNo: 'SK-BRIDGE-TEST',
+        source: 'test',
+        idempotencyKey: `test-${Date.now()}`,
+      })
+      setBridgeMsg(`Test print completed (${res.job?.printer_name || 'bridge'}).`)
+    } catch (e) {
+      setBridgeMsg(`Test print failed: ${e.message}`)
+    } finally {
+      setBridgeBusy(false)
     }
   }
 
@@ -305,6 +431,18 @@ export default function Dashboard({ user, onShopSaved }) {
             <label>QR Label (Urdu) <input className="ur" dir="rtl" value={shop.qr_label_ur || ''} onChange={e => setShop({ ...shop, qr_label_ur: e.target.value })} /></label>
             <label>Live App URL (for WhatsApp PDF links) <input type="url" placeholder="https://your-app.workers.dev" value={shop.public_url || ''} onChange={e => setShop({ ...shop, public_url: e.target.value })} /></label>
             <label>Default Delivery Charges (Rs) <input type="number" min="0" step="1" value={shop.delivery_fee ?? 250} onChange={e => setShop({ ...shop, delivery_fee: Number(e.target.value) })} /></label>
+            <label className="switch-row">
+              <span>Print TCS Parcel Slip for Online Orders</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={shop.tcs_slip !== false}
+                className={`switch-btn ${shop.tcs_slip !== false ? 'on' : ''}`}
+                onClick={() => setShop({ ...shop, tcs_slip: !(shop.tcs_slip !== false) })}
+              >
+                <span className="switch-knob" />
+              </button>
+            </label>
             <label>Thermal Paper Size
               <select value={shop.paper_mm || 80} onChange={e => setShop({ ...shop, paper_mm: Number(e.target.value) })}>
                 <option value={80}>80mm (Standard Thermal)</option>
@@ -358,6 +496,99 @@ export default function Dashboard({ user, onShopSaved }) {
           )}
         </section>
       </div>
+
+      <section className="panel">
+        <div className="panel-head">
+          <h2>Silent Thermal Printing (Print Bridge)</h2>
+          <span className={`badge ${bridgeHealth?.printer_ready ? 'badge-green' : 'badge-red'}`}>
+            {bridgeHealth ? (bridgeHealth.printer_ready ? `Connected · ${bridgeHealth.default_printer}` : `Degraded · ${bridgeHealth.printer_detail}`) : 'Not checked'}
+          </span>
+        </div>
+
+        <div className="stack-form">
+          <label>
+            Bridge Address (Desktop: http://127.0.0.1:9100 · Mobile: Windows PC LAN IP)
+            <input
+              type="url"
+              placeholder="http://127.0.0.1:9100"
+              value={bridge.url}
+              onChange={e => updateBridge({ url: e.target.value })}
+            />
+          </label>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <input
+              type="checkbox"
+              style={{ width: 'auto' }}
+              checked={Boolean(bridge.enabled)}
+              onChange={e => updateBridge({ enabled: e.target.checked })}
+            />
+            Enable Silent Print Bridge (uncheck to use browser print dialog)
+          </label>
+          <label>
+            Thermal Paper Width
+            <select
+              value={bridge.paperMm || shop.paper_mm || 80}
+              onChange={e => {
+                const mm = Number(e.target.value)
+                updateBridge({ paperMm: mm })
+                setShop({ ...shop, paper_mm: mm })
+              }}
+            >
+              <option value={80}>80mm (576 dots)</option>
+              <option value={58}>58mm (384 dots)</option>
+            </select>
+          </label>
+          <div className="form" style={{ marginBottom: 0 }}>
+            <button type="button" onClick={refreshBridgeStatus} disabled={bridgeBusy}>Check Connection</button>
+            <button type="button" className="primary" onClick={runBridgeTestPrint} disabled={bridgeBusy || !bridge.token}>Test Print</button>
+          </div>
+        </div>
+
+        <hr style={{ margin: '14px 0', border: 0, borderTop: '1px solid #ddd' }} />
+
+        <div className="stack-form">
+          <div>
+            <strong>Device Pairing:</strong>{' '}
+            {bridge.token
+              ? <span className="badge badge-green">Paired ({bridge.deviceName || bridge.deviceId})</span>
+              : <span className="badge badge-red">Not Paired</span>}
+          </div>
+          <label>
+            Device Name (optional)
+            <input
+              placeholder="Counter Chrome PC / Shop Phone"
+              value={deviceLabel}
+              onChange={e => setDeviceLabel(e.target.value)}
+            />
+          </label>
+          <div className="form" style={{ marginBottom: 0 }}>
+            <button type="button" className="primary" onClick={pairDesktopOneClick} disabled={bridgeBusy}>Pair This Desktop</button>
+            <button type="button" onClick={generateMobilePairCode} disabled={bridgeBusy}>Generate Mobile Code</button>
+            {bridge.token && (
+              <button type="button" onClick={() => { setBridge(clearBridgePairing()); setBridgeMsg('Device unpaired.') }}>Unpair</button>
+            )}
+          </div>
+          <form onSubmit={pairWithCode} className="form" style={{ marginBottom: 0 }}>
+            <input
+              placeholder="6-digit pairing code"
+              value={pairCode}
+              onChange={e => setPairCode(e.target.value)}
+            />
+            <button type="submit" disabled={bridgeBusy || !pairCode.trim()}>Pair with Code</button>
+          </form>
+          {mobileCode && (
+            <p className="muted">
+              Mobile LAN URL: <code>http://{mobileCode.lanIp}:9100</code> · One-time code: <strong>{mobileCode.code}</strong>
+            </p>
+          )}
+          {bridgePrinters.length > 0 && (
+            <p className="muted">
+              Printers: {bridgePrinters.map(p => `${p.name} (${p.status})`).join(', ')}
+            </p>
+          )}
+          {bridgeMsg && <p><strong>{bridgeMsg}</strong></p>}
+        </div>
+      </section>
 
       {queued.length > 0 && (
         <section className="panel">

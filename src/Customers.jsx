@@ -60,7 +60,7 @@ export default function Customers({ admin }) {
         <ExportMenu
           onCsv={() => exportCsv('customers', shown.map(c => ({ name: c.name, mobile: c.phone, type: c.type, last_visit: c.last_visit?.slice(0, 10) })))}
           onPdf={() => exportTablePdf(
-            'Shakoria Dawa Khana — Customers',
+            'SHAKORIA DAWAKHANA POS — Customers',
             `${shown.length} customers (${type})`,
             [
               { label: 'Name', width: 0.34 },
