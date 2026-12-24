@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './App'
-import { receiptRows, printReceipt, whatsappLink, getShop } from './pdf'
+import { receiptRows, printReceiptSilent, printTcsSlipSilent, whatsappLink, getShop } from './pdf'
+import { retryBridgeJob } from './printBridge'
 import { keep, offline, pending, send, sync } from './offline'
 
 const cleanPhone = p => p.replace(/\D/g, '').replace(/^0/, '92')
@@ -20,6 +21,55 @@ export default function Billing() {
   const [done, setDone] = useState(null)
   const [picked, setPicked] = useState(null)
   const [waiting, setWaiting] = useState(() => pending().length)
+  const [printState, setPrintState] = useState(null)
+
+  async function triggerSilentPrint(rows, receiptNo, idempotencyKey, { tcs = false, phone = '', source = 'billing' } = {}) {
+    setPrintState({ status: 'printing', jobId: null, idempotencyKey, receiptNo, rows, tcs, phone, error: '' })
+    try {
+      const res = await printReceiptSilent(rows, { tcs, phone, receiptNo, source, idempotencyKey })
+      setPrintState({
+        status: 'completed',
+        jobId: res.job?.job_id || null,
+        idempotencyKey,
+        receiptNo,
+        rows,
+        tcs,
+        phone,
+        error: '',
+        printer: res.job?.printer_name || '',
+      })
+    } catch (err) {
+      setPrintState({
+        status: 'failed',
+        jobId: err.job?.job_id || null,
+        idempotencyKey,
+        receiptNo,
+        rows,
+        tcs,
+        phone,
+        error: err.message || 'Print failed',
+      })
+    }
+  }
+
+  async function retryLastPrint() {
+    if (!printState) return
+    if (printState.jobId) {
+      setPrintState(s => ({ ...s, status: 'printing', error: '' }))
+      try {
+        const job = await retryBridgeJob(printState.jobId)
+        if (job.status === 'failed') throw new Error(job.error_message || 'Printer failed')
+        setPrintState(s => ({ ...s, status: 'completed', error: '', printer: job.printer_name }))
+      } catch (err) {
+        setPrintState(s => ({ ...s, status: 'failed', error: err.message || 'Retry failed' }))
+      }
+      return
+    }
+    await triggerSilentPrint(printState.rows, printState.receiptNo, printState.idempotencyKey, {
+      tcs: printState.tcs,
+      phone: printState.phone,
+    })
+  }
 
   async function load() {
     const { data, error } = await supabase.from('products').select('*').eq('active', true).order('price')
@@ -78,15 +128,17 @@ export default function Billing() {
       }
       const finalTotal = Math.max(0, Math.round((amount + deliveryFee - discountAmt) * 100) / 100)
       const lines = cart.map(i => ({ id: i.id, name: i.name, qty: i.qty, unit: i.unit, amount: lineTotal(i) }))
+      const receiptNo = `SK-${bill.id.slice(0, 6).toUpperCase()}`
       const rows = receiptRows(
         new Date(),
         name.trim(),
         lines,
         finalTotal,
-        `SK-${bill.id.slice(0, 6).toUpperCase()}`,
+        receiptNo,
         { discount: discountAmt, delivery: deliveryFee }
       )
-      setDone({ total: finalTotal, rows, offline: !saved })
+      const isOnline = orderType === 'delivery'
+      setDone({ id: bill.id, receiptNo, total: finalTotal, rows, offline: !saved, tcs: isOnline, phone: number })
       setCart([])
       setPicked(null)
       setPhone('')
@@ -95,10 +147,11 @@ export default function Billing() {
       setOrderType('walkin')
       setSaleId(crypto.randomUUID())
       load()
-      printReceipt(rows)
+      // Printing is decoupled from sale saving so a printer failure never duplicates a sale
+      triggerSilentPrint(rows, receiptNo, `bill-${bill.id}`, { tcs: isOnline, phone: number, source: 'billing' })
       if (saved) {
-        const url = await whatsappLink(number, '*Shakoria Dawa Khana*', rows)
-        setDone({ total: finalTotal, rows, url })
+        const url = await whatsappLink(number, '*PURE GOLD HONEY*\nOrder Confirmed', rows)
+        setDone({ id: bill.id, receiptNo, total: finalTotal, rows, url, tcs: isOnline, phone: number })
         window.open(url, 'whatsapp')
       }
     } catch (e) {
@@ -187,7 +240,26 @@ export default function Billing() {
           {saving ? 'Please wait...' : 'Print receipt'}
         </button>
         {done && <strong>Bill saved: Rs {done.total}</strong>}
-        {done && <button onClick={() => printReceipt(done.rows)}>Print again</button>}
+        {printState?.status === 'printing' && <p className="muted">Printing receipt silently...</p>}
+        {printState?.status === 'completed' && (
+          <p className="muted">Printed{printState.printer ? ` (${printState.printer})` : ''}</p>
+        )}
+        {printState?.status === 'failed' && (
+          <div className="line">
+            <p className="low">Print failed: {printState.error}</p>
+            <button type="button" onClick={retryLastPrint}>Retry Print</button>
+          </div>
+        )}
+        {done && (
+          <button onClick={() => triggerSilentPrint(done.rows, done.receiptNo, `reprint-${done.id}-${Date.now()}`, { tcs: done.tcs, phone: done.phone, source: 'billing' })}>
+            Print again
+          </button>
+        )}
+        {done?.tcs && (
+          <button onClick={() => printTcsSlipSilent(done.rows, done.phone, { receiptNo: done.receiptNo, idempotencyKey: `tcs-${done.id}-${Date.now()}` })}>
+            Print TCS slip
+          </button>
+        )}
         {done?.url && <a className="wa" href={done.url} target="_blank" rel="noreferrer">Open WhatsApp</a>}
         {done?.offline && <p>No internet. Saved on this device, it will upload later.</p>}
         {waiting > 0 && <p className="low">{waiting} bill(s) waiting to upload</p>}

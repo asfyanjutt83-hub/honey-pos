@@ -1,12 +1,11 @@
 import { jsPDF } from 'jspdf'
 import html2canvas from 'html2canvas'
 import QRCode from 'qrcode'
-
-import { supabase } from './App'
+import { getBridgeConfig, submitPrintJob } from './printBridge'
 
 // Default shop details (overridden by Admin Dashboard shop_settings if saved)
 const DEFAULT_SHOP = {
-  name: 'Shakoria Dawa Khana',
+  name: 'SHAKORIA DAWAKHANA POS',
   tag: 'Pure Golden Honey & Herbal Products',
   tag_ur: 'خالص شہد اور قدرتی جڑی بوٹیاں',
   address: 'Canal Road, Tahta Pull, Street No. 19, Farooqabad, Faisalabad',
@@ -19,6 +18,7 @@ const DEFAULT_SHOP = {
   footer: 'Cash on delivery available all over Pakistan',
   public_url: import.meta.env.VITE_PUBLIC_URL || '',
   delivery_fee: 250,
+  tcs_slip: true,
   paper_mm: 80
 }
 
@@ -26,7 +26,7 @@ export function getShop() {
   try {
     const saved = JSON.parse(localStorage.getItem('shopSettings') || 'null')
     if (!saved) return DEFAULT_SHOP
-    const clean = Object.fromEntries(Object.entries(saved).filter(([, v]) => v !== null && v !== undefined && v !== ''))
+    const clean = Object.fromEntries(Object.entries(saved).filter(([, v]) => v !== null && v !== undefined))
     return { ...DEFAULT_SHOP, ...clean }
   } catch {
     return DEFAULT_SHOP
@@ -50,14 +50,6 @@ function htmlNode(markup, css = '') {
   node.innerHTML = markup
   if (css) node.style.cssText = css
   return node
-}
-
-function flanked(contentEl, gap = 6) {
-  const wrap = el('', `display:flex;align-items:center;gap:${gap}px;margin:4px 0`)
-  const lineL = el('', 'flex:1;border-top:1.5px solid #000')
-  const lineR = el('', 'flex:1;border-top:1.5px solid #000')
-  wrap.append(lineL, contentEl, lineR)
-  return wrap
 }
 
 const EMBLEM_SVG = `
@@ -101,13 +93,12 @@ function slip(rows) {
   const SHOP = getShop()
   const box = el('', 'width:272px;margin:0 auto;padding:8px 6px;background:#fff;color:#000;font:12.5px/1.4 Arial,sans-serif;text-align:center')
 
-  // Header emblem + Shop name + Outlined pill tagline + Crisp Urdu tagline
+  // Header emblem + Shop name + Outlined pill tagline + Crisp Urdu tagline (no extra side lines)
   box.append(
-    flanked(htmlNode(EMBLEM_SVG, 'line-height:0'), 8),
+    htmlNode(EMBLEM_SVG, 'line-height:0;margin:2px 0'),
     el(SHOP.name.toUpperCase(), 'font:700 20px/1.15 Georgia,"Times New Roman",serif;letter-spacing:0.5px;margin-top:2px'),
-    flanked(el(SHOP.tag, 'border:1.5px solid #000;color:#000;font-size:10.5px;font-weight:700;padding:2px 10px;border-radius:99px;white-space:nowrap'), 5),
-    ...(SHOP.tag_ur ? [flanked(el(SHOP.tag_ur, `font-family:${URDU_FONT};font-size:13px;font-weight:700;line-height:1.6;padding:0 4px;direction:rtl`), 6)] : []),
-    el('', THICK)
+    ...(SHOP.tag ? [el(SHOP.tag, 'display:inline-block;border:1.5px solid #000;color:#000;font-size:10.5px;font-weight:700;padding:2px 10px;border-radius:99px;margin:4px auto 2px')] : []),
+    ...(SHOP.tag_ur ? [el(SHOP.tag_ur, `font-family:${URDU_FONT};font-size:13px;font-weight:700;line-height:1.6;margin:2px 0;direction:rtl`)] : [])
   )
 
   const hasItems = rows.some(r => r && typeof r === 'object' && !Array.isArray(r) && r.name)
@@ -169,7 +160,7 @@ function slip(rows) {
         const totalText = String(row[1]).replace(/^Rs\.?\s*/i, 'Rs. ')
         const totalLine = el('', 'display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:17px;font-weight:700')
         totalLine.append(
-          htmlNode(`TOTAL / <span style="font-family:${URDU_FONT};font-size:15px;font-weight:700">کل رقم</span>`),
+          el('TOTAL', 'font-size:17px;font-weight:700'),
           el(totalText, 'font-size:19px;font-weight:700')
         )
         box.append(totalLine, el('', THICK))
@@ -183,9 +174,9 @@ function slip(rows) {
     }
   }
 
-  // Bilingual Thank You + Address + Phone + QR
+  // Bilingual Thank You + Address + Phone + QR (no extra side lines)
   box.append(
-    flanked(el(SHOP.thanks_en, 'font:italic 700 13px/1.3 Arial,sans-serif;white-space:nowrap'), 6),
+    ...(SHOP.thanks_en ? [el(SHOP.thanks_en, 'font:italic 700 13px/1.3 Arial,sans-serif;margin-top:6px')] : []),
     ...(SHOP.thanks_ur ? [el(SHOP.thanks_ur, `font-family:${URDU_FONT};font-size:14px;font-weight:700;line-height:1.6;margin-bottom:4px;direction:rtl`)] : []),
     htmlNode(`${PIN_SVG} <span>${SHOP.address}</span>`, 'display:flex;align-items:center;justify-content:center;gap:5px;font-size:11px;line-height:1.35;margin:3px 0'),
     htmlNode(`${PHONE_SVG} <span>${SHOP.phone}</span>`, 'display:flex;align-items:center;justify-content:center;gap:5px;font-size:13.5px;font-weight:700;margin:3px 0')
@@ -194,7 +185,7 @@ function slip(rows) {
   const qrUrl = SHOP.qr_url || DEFAULT_SHOP.qr_url
   box.append(
     qr(qrUrl),
-    el(SHOP.qr_label_en, 'font-size:11px;font-weight:700;margin-top:2px'),
+    ...(SHOP.qr_label_en ? [el(SHOP.qr_label_en, 'font-size:11px;font-weight:700;margin-top:2px')] : []),
     ...(SHOP.qr_label_ur ? [el(SHOP.qr_label_ur, `font-family:${URDU_FONT};font-size:12px;font-weight:700;line-height:1.6;direction:rtl`)] : [])
   )
 
@@ -221,14 +212,50 @@ export async function makePdf(rows, width = 80) {
   return pdf
 }
 
-export function printReceipt(rows) {
+// Small TCS parcel slip for Online orders
+function tcsSlip(rows, customerPhone = '') {
+  const SHOP = getShop()
+  const box = el('', 'width:272px;margin:0 auto;padding:6px;background:#fff;color:#000;font:12px/1.35 Arial,sans-serif;text-align:left')
+  box.append(
+    el('TCS PARCEL SLIP', 'text-align:center;font-size:15px;font-weight:700;border:2px solid #000;padding:3px 6px;margin-bottom:4px'),
+    el(SHOP.name, 'text-align:center;font-size:11px;font-weight:700;margin-bottom:4px'),
+    el('', THICK)
+  )
+
+  const meta = (label, val) => {
+    const row = el('', 'display:flex;justify-content:space-between;gap:8px;padding:1.5px 0')
+    row.append(el(`${label}:`, 'font-weight:700'), el(String(val), 'text-align:right;font-weight:700'))
+    return row
+  }
+
+  let totalText = ''
+  const items = []
+  for (const r of rows) {
+    if (r && typeof r === 'object' && !Array.isArray(r) && r.name) {
+      const unit = r.unit === 'piece' ? 'pc' : r.unit
+      items.push(`${r.name} × ${Number(r.qty)} ${unit}`)
+    } else if (Array.isArray(r)) {
+      if (r[0] === 'Total') totalText = String(r[1]).replace(/^Rs\.?\s*/i, 'Rs. ')
+      else if (r[0] === 'Receipt' || r[0] === 'Date' || r[0] === 'Customer') box.append(meta(r[0], r[1]))
+    }
+  }
+  if (customerPhone) box.append(meta('Mobile', customerPhone))
+  if (items.length) {
+    box.append(el('', RULE), el('Items:', 'font-weight:700;margin-bottom:2px'), el(items.join(', '), 'font-size:11.5px'))
+  }
+  box.append(
+    el('', THICK),
+    el(`COD AMOUNT: ${totalText}`, 'text-align:center;font-size:16px;font-weight:700;padding:3px 0'),
+    el('', THICK),
+    el(`From: ${SHOP.phone}`, 'text-align:center;font-size:11px;font-weight:700')
+  )
+  return box
+}
+
+function runPrintJob(box, paperMm) {
   document.querySelector('.slip')?.remove()
   document.getElementById('slip-page')?.remove()
-  const shop = getShop()
-  const paperMm = Number(shop.paper_mm) || 80
   const contentMm = Math.max(48, paperMm - 8)
-  const box = slip(rows)
-  // Measure exact rendered height at print width so 1-item or 10+-item bills fit on a single dynamic page
   box.style.width = `${contentMm}mm`
   box.style.position = 'fixed'
   box.style.left = '-9999px'
@@ -245,6 +272,111 @@ export function printReceipt(rows) {
   style.textContent = `@media print { @page { size: ${paperMm}mm ${heightMm}mm; margin: 0; } body > .slip { width: ${contentMm}mm !important; } }`
   document.head.append(style)
   window.print()
+}
+
+async function renderBoxToPng(box, paperMm = Number(getShop().paper_mm) || 80) {
+  // Render at exact 2x CSS width so 80mm -> 576px and 58mm -> 384px with 1:1 pixel alignment
+  const cssWidth = paperMm <= 60 ? 192 : 288
+  box.style.width = `${cssWidth}px`
+  box.style.position = 'fixed'
+  box.style.left = '-9999px'
+  box.style.top = '0'
+  document.body.append(box)
+  try {
+    if (document.fonts?.ready) await document.fonts.ready
+    const canvas = await html2canvas(box, {
+      scale: 2,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      logging: false,
+    })
+    return canvas.toDataURL('image/png')
+  } finally {
+    box.remove()
+  }
+}
+
+export async function renderReceiptPng(rows, paperMm = Number(getShop().paper_mm) || 80) {
+  return renderBoxToPng(slip(rows), paperMm)
+}
+
+export async function printTcsSlipSilent(rows, phone = '', { receiptNo = '', idempotencyKey } = {}) {
+  const cfg = getBridgeConfig()
+  if (!cfg.enabled) {
+    printTcsSlip(rows, phone)
+    return { mode: 'dialog', job: null }
+  }
+  const paperMm = Number(getShop().paper_mm || cfg.paperMm || 80)
+  const imageBase64 = await renderBoxToPng(tcsSlip(rows, phone), paperMm)
+  const key = idempotencyKey || `tcs-${receiptNo || 'slip'}-${crypto.randomUUID()}`
+  const job = await submitPrintJob({
+    idempotencyKey: key,
+    imageBase64,
+    receiptNo,
+    source: 'billing',
+    paperWidthMm: paperMm,
+  })
+  if (job.status === 'failed') {
+    const err = new Error(job.error_message || 'Printer failed to print TCS slip.')
+    err.job = job
+    throw err
+  }
+  return { mode: 'bridge', job }
+}
+
+export async function printReceiptSilent(
+  rows,
+  { tcs = false, phone = '', receiptNo = '', source = 'billing', idempotencyKey } = {}
+) {
+  const cfg = getBridgeConfig()
+  if (!cfg.enabled) {
+    printReceipt(rows, { tcs, phone })
+    return { mode: 'dialog', job: null }
+  }
+  const shop = getShop()
+  const paperMm = Number(shop.paper_mm || cfg.paperMm || 80)
+  const imageBase64 = await renderReceiptPng(rows, paperMm)
+  const key = idempotencyKey || `${source}-${receiptNo || 'receipt'}-${crypto.randomUUID()}`
+  const job = await submitPrintJob({
+    idempotencyKey: key,
+    imageBase64,
+    receiptNo,
+    source,
+    paperWidthMm: paperMm,
+  })
+  if (job.status === 'failed') {
+    const err = new Error(job.error_message || 'Printer failed to print receipt.')
+    err.job = job
+    throw err
+  }
+  if (tcs && shop.tcs_slip !== false) {
+    await printTcsSlipSilent(rows, phone, { receiptNo, idempotencyKey: `${key}-tcs` })
+  }
+  return { mode: 'bridge', job }
+}
+
+export function printTcsSlip(rows, phone = '') {
+  const shop = getShop()
+  const paperMm = Number(shop.paper_mm) || 80
+  runPrintJob(tcsSlip(rows, phone), paperMm)
+}
+
+export function printReceipt(rows, { tcs = false, phone = '' } = {}) {
+  const shop = getShop()
+  const paperMm = Number(shop.paper_mm) || 80
+  const printTcs = Boolean(tcs && shop.tcs_slip !== false)
+
+  if (printTcs) {
+    let printedSecond = false
+    const printSecond = () => {
+      if (printedSecond) return
+      printedSecond = true
+      setTimeout(() => runPrintJob(tcsSlip(rows, phone), paperMm), 250)
+    }
+    window.addEventListener('afterprint', printSecond, { once: true })
+  }
+
+  runPrintJob(slip(rows), paperMm)
 }
 
 export const receiptRows = (dateInput, customer, lines, total, receiptNo = '', { discount = 0, delivery = 0 } = {}) => {
@@ -264,25 +396,18 @@ export const receiptRows = (dateInput, customer, lines, total, receiptNo = '', {
   ]
 }
 
-// Uploads the PDF and returns a WhatsApp link with a branded, expiring receipt URL
+// Returns a WhatsApp confirmation link with receipt text (no PDF link)
 export async function whatsappLink(number, message, rows) {
-  const pdf = await makePdf(rows)
-  const expiresAt = (Date.now() + 28 * 24 * 60 * 60 * 1000).toString(36) // expires in 28 days (< 1 month)
-  const id = crypto.randomUUID().replaceAll('-', '').slice(0, 12)
-  const path = `${expiresAt}-${id}.pdf`
-  const files = supabase.storage.from('receipts')
-  const { error } = await files.upload(path, pdf.output('blob'), { contentType: 'application/pdf' })
-  if (error) throw error
-  const origin = (getShop().public_url || window.location.origin).replace(/\/$/, '')
-  const receiptUrl = `${origin}/r/${path}`
   const details = rows.flatMap(r => {
-    if (r.name) return [`${r.name}: ${r.qty} ${r.unit} = Rs ${r.amount}`]
-    if (!Array.isArray(r)) return []
+    if (r && typeof r === 'object' && !Array.isArray(r) && r.name) {
+      return [`${r.name}: ${r.qty} ${r.unit} = Rs ${r.amount}`]
+    }
+    if (!Array.isArray(r)) return typeof r === 'string' && r !== message ? [r] : []
     if (r[0] === '__delivery') return [`Delivery Charges: Rs ${r[1]}`]
     if (r[0] === '__discount') return [`Discount: -Rs ${r[1]}`]
     return [r[0] === 'Total' ? `*Total: ${r[1]}*` : `${r[0]}: ${r[1]}`]
   })
-  const text = [message, ...details, '', getShop().footer, `Receipt: ${receiptUrl}`].join('\n')
+  const text = [message, ...details, '', getShop().footer].filter((v, i, a) => v !== '' || a[i - 1] !== '').join('\n')
   // PC goes straight to the chat in WhatsApp Web; phones open the WhatsApp app
   const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent)
   const query = `phone=${number}&text=${encodeURIComponent(text)}`
@@ -290,13 +415,8 @@ export async function whatsappLink(number, message, rows) {
 }
 
 export async function sendPdf(number, message, rows) {
-  const tab = window.open('', '_blank') // opened first so the browser does not block it
-  try {
-    tab.location = await whatsappLink(number, message, rows)
-  } catch (e) {
-    tab?.close()
-    alert('Could not send: ' + e.message)
-  }
+  const url = await whatsappLink(number, message, rows)
+  window.open(url, '_blank')
 }
 
 // Clean A4 table PDF (for Stock and Sales Reports — no receipt headers/QR)

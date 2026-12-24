@@ -8,6 +8,7 @@ import Dashboard from './Dashboard'
 import './App.css'
 import { exportCsv } from './csv'
 import { exportTablePdf } from './pdf'
+import { consumePairingParamsFromUrl } from './printBridge'
 import { uploadPhoto } from './photo'
 import ExportMenu from './ExportMenu'
 
@@ -57,6 +58,10 @@ export default function App() {
   const toggleTheme = () => setTheme(t => (t === 'dark' ? 'light' : 'dark'))
 
   useEffect(() => {
+    consumePairingParamsFromUrl().catch(err => console.warn('QR pairing skipped:', err?.message || err))
+  }, [])
+
+  useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session ?? savedSession()))
     const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s ?? savedSession()))
     return () => data.subscription.unsubscribe()
@@ -94,7 +99,7 @@ export default function App() {
           <button className="out" title="Logout" aria-label="Logout" onClick={() => window.confirm('Logout?') && supabase.auth.signOut()}>⏻</button>
         </div>
         <ThemeToggle theme={theme} toggle={toggleTheme} />
-        <h2>Shakoria Dawa Khana</h2>
+        <h2>SHAKORIA DAWAKHANA POS</h2>
         {tab('bill', 'New bill')}
         {tab('sales', 'Sales')}
         {tab('customers', 'Customers')}
@@ -131,7 +136,7 @@ function Login({ theme, toggleTheme }) {
       <ThemeToggle theme={theme} toggle={toggleTheme} floating />
       <form onSubmit={login} className="login">
         <img src="/icon.svg" alt="" width="72" height="72" />
-        <h1>Shakoria Dawa Khana</h1>
+        <h1>SHAKORIA DAWAKHANA POS</h1>
         <input name="email" type="email" autoComplete="username" required placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
         <input name="password" type={show ? 'text' : 'password'} autoComplete="current-password" required placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
         <label><input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} /> Show password</label>
@@ -208,7 +213,7 @@ function Products({ user }) {
         <ExportMenu
           onCsv={() => exportCsv('stock', list.map(p => ({ product: p.name, size: p.size, price: p.price, unit: p.unit, stock: p.stock })))}
           onPdf={() => exportTablePdf(
-            'Shakoria Dawa Khana — Stock Report',
+            'SHAKORIA DAWAKHANA POS — Stock Report',
             `Generated on ${new Date().toLocaleDateString('en-GB')} · ${list.length} active products`,
             [
               { label: 'Product', width: 0.42 },

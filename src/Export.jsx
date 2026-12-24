@@ -33,7 +33,7 @@ export default function Export() {
     if (!list) return
     const sum = list.reduce((a, r) => a + r.total, 0)
     exportTablePdf(
-      'Shakoria Dawa Khana — Sales Report',
+      'SHAKORIA DAWAKHANA POS — Sales Report',
       `From ${from} to ${to} · ${list.length} bills · Total Rs ${sum.toLocaleString()}`,
       [
         { label: 'Date', width: 0.24 },

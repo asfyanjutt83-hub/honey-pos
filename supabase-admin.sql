@@ -61,7 +61,7 @@ create trigger on_auth_user_created
 -- 2. Shop & Receipt Settings (singleton row id = 1)
 create table if not exists public.shop_settings (
   id int primary key default 1 check (id = 1),
-  name text not null default 'Shakoria Dawa Khana',
+  name text not null default 'SHAKORIA DAWAKHANA POS',
   tag text not null default 'Pure Golden Honey & Herbal Products',
   tag_ur text not null default 'خالص شہد اور قدرتی جڑی بوٹیاں',
   address text not null default 'Canal Road, Tahta Pull, Street No. 19, Farooqabad, Faisalabad',
@@ -74,6 +74,7 @@ create table if not exists public.shop_settings (
   footer text not null default 'Cash on delivery available all over Pakistan',
   public_url text not null default '',
   delivery_fee int not null default 250,
+  tcs_slip boolean not null default true,
   paper_mm int not null default 80 check (paper_mm in (58, 80)),
   updated_at timestamptz not null default now()
 );
@@ -85,6 +86,7 @@ alter table public.shop_settings add column if not exists qr_label_en text not n
 alter table public.shop_settings add column if not exists qr_label_ur text not null default 'آن لائن اسٹور کے لیے اسکین کریں';
 alter table public.shop_settings add column if not exists public_url text not null default '';
 alter table public.shop_settings add column if not exists delivery_fee int not null default 250;
+alter table public.shop_settings add column if not exists tcs_slip boolean not null default true;
 
 insert into public.shop_settings (id) values (1) on conflict (id) do nothing;
 

@@ -150,6 +150,11 @@ input[type=checkbox] { min-height:0; width:20px; height:20px; vertical-align:mid
 
 .stack-form { display:grid; gap:10px; }
 .stack-form label { display:grid; gap:4px; font-size:14px; font-weight:700; color:var(--muted); }
+.stack-form label.switch-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:8px 0; font-size:15px; color:var(--ink); }
+.switch-btn { width:54px; min-height:30px; height:30px; padding:3px; border-radius:99px; border:1px solid var(--border); background:var(--leaf); display:flex; align-items:center; transition:background .25s, border-color .25s; }
+.switch-btn.on { background:var(--green); border-color:var(--green); }
+.switch-knob { width:22px; height:22px; border-radius:50%; background:#fff; box-shadow:0 2px 5px #0004; transform:translateX(0); transition:transform .25s cubic-bezier(.4, 0, .2, 1); }
+.switch-btn.on .switch-knob { transform:translateX(24px); }
 .alert-warn { border-left:6px solid var(--turmeric); background:#fffbeb; color:#17211b; display:grid; gap:6px; }
 .alert-warn code { background:#fef3c7; padding:2px 6px; border-radius:4px; }
 :root[data-theme="dark"] .alert-warn { background:#2a2312; color:#fef3c7; }
