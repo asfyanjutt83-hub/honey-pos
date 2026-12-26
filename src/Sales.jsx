@@ -4,6 +4,7 @@ import { exportCsv } from './csv'
 import { exportTablePdf, makePdf, receiptRows, printReceiptSilent } from './pdf'
 import { retryBridgeJob } from './printBridge'
 import ExportMenu from './ExportMenu'
+import HoldDeleteButton from './HoldDeleteButton'
 
 const today = () => new Date().toLocaleDateString('en-CA') // 2026-12-23
 const amount = i => Math.round(i.qty * i.price * 100) / 100
@@ -32,7 +33,6 @@ export default function Sales({ admin }) {
   const total = sales.reduce((sum, s) => sum + Number(s.total), 0)
 
   async function remove(s) {
-    if (!window.confirm(`Delete bill of Rs ${s.total}? This cannot be undone.`)) return
     const { error } = await supabase.rpc('delete_sale', { p_id: s.id })
     if (error) return alert(error.message)
     setSales(list => list.filter(x => x.id !== s.id))
@@ -167,7 +167,7 @@ export default function Sales({ admin }) {
                   <td>
                     <button onClick={() => reprintSale(s)}>Print</button>{' '}
                     <button onClick={() => viewPdf(s)}>View PDF</button>{' '}
-                    {admin && <button onClick={() => remove(s)}>Delete</button>}
+                    {admin && <HoldDeleteButton onDelete={() => remove(s)} />}
                   </td>
                 </tr>
               ))}

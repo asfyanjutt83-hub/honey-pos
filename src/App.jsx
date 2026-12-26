@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import Billing from './Billing'
 import Sales from './Sales'
@@ -11,6 +11,7 @@ import { exportTablePdf } from './pdf'
 import { consumePairingParamsFromUrl } from './printBridge'
 import { uploadPhoto } from './photo'
 import ExportMenu from './ExportMenu'
+import HoldDeleteButton from './HoldDeleteButton'
 
 export const supabase = createClient(
   import.meta.env.VITE_SUPABASE_URL,
@@ -49,7 +50,8 @@ function ThemeToggle({ theme, toggle, floating }) {
 }
 
 export default function App() {
-  const [session, setSession] = useState(null)
+  const [session, setSession] = useState(() => savedSession())
+  const [authReady, setAuthReady] = useState(() => Boolean(savedSession()))
   const [page, setPage] = useState('bill')
   const [menuOpen, setMenuOpen] = useState(false)
   const [theme, setTheme] = useState(() => localStorage.getItem('theme') || 'light')
@@ -66,8 +68,14 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session ?? savedSession()))
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s ?? savedSession()))
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session ?? savedSession())
+      setAuthReady(true)
+    })
+    const { data } = supabase.auth.onAuthStateChange((_e, s) => {
+      setSession(s ?? savedSession())
+      setAuthReady(true)
+    })
     return () => data.subscription.unsubscribe()
   }, [])
 
@@ -79,6 +87,7 @@ export default function App() {
       })
   }, [session])
 
+  if (!authReady) return <div className="welcome" />
   if (!session) return <Login theme={theme} toggleTheme={toggleTheme} />
   const admin = session.user.app_metadata?.role === 'owner'
   const tab = (id, label) => (
@@ -124,13 +133,16 @@ export default function App() {
 }
 
 function Login({ theme, toggleTheme }) {
-  const [email, setEmail] = useState(localStorage.getItem('email') || '')
+  const [email, setEmail] = useState(() => localStorage.getItem('email') || '')
   const [password, setPassword] = useState('')
   const [remember, setRemember] = useState(true)
   const [show, setShow] = useState(false)
+  const [busy, setBusy] = useState(false)
   async function login(e) {
     e.preventDefault()
+    setBusy(true)
     const { error } = await supabase.auth.signInWithPassword({ email, password })
+    setBusy(false)
     if (error) return alert(error.message)
     if (remember) localStorage.setItem('email', email)
     else localStorage.removeItem('email')
@@ -139,13 +151,24 @@ function Login({ theme, toggleTheme }) {
     <div className="welcome">
       <ThemeToggle theme={theme} toggle={toggleTheme} floating />
       <form onSubmit={login} className="login">
-        <img src="/icon.svg" alt="" width="72" height="72" />
-        <h1>SHAKORIA DAWAKHANA POS</h1>
-        <input name="email" type="email" autoComplete="username" required placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
-        <input name="password" type={show ? 'text' : 'password'} autoComplete="current-password" required placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
-        <label><input type="checkbox" checked={show} onChange={e => setShow(e.target.checked)} /> Show password</label>
-        <label><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Remember my email</label>
-        <button className="primary">Login</button>
+        <div className="login-brand">
+          <img src="/icon.svg" alt="" width="64" height="64" />
+          <h1>SHAKORIA DAWAKHANA POS</h1>
+          <p className="muted">Sign in to your counter</p>
+        </div>
+        <input name="email" type="email" autoComplete="username" required placeholder="Email address" value={email} onChange={e => setEmail(e.target.value)} />
+        <div className="pw-wrap">
+          <input name="password" type={show ? 'text' : 'password'} autoComplete="current-password" required placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
+          <button type="button" className="pw-eye" onClick={() => setShow(s => !s)} aria-label={show ? 'Hide password' : 'Show password'} title={show ? 'Hide password' : 'Show password'}>
+            {show ? (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+            ) : (
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+            )}
+          </button>
+        </div>
+        <label className="remember-row"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} /> Remember my email</label>
+        <button className="primary" disabled={busy}>{busy ? 'Signing in...' : 'Login'}</button>
       </form>
     </div>
   )
@@ -157,6 +180,8 @@ function Products({ user }) {
   const [form, setForm] = useState(empty)
   const [editId, setEditId] = useState(null)
   const [photo, setPhoto] = useState(null)
+  const nameInput = useRef(null)
+  const fileInput = useRef(null)
   const set = key => e => setForm({ ...form, [key]: e.target.value })
 
   async function load() {
@@ -173,6 +198,7 @@ function Products({ user }) {
     setForm(empty)
     setEditId(null)
     setPhoto(null)
+    if (fileInput.current) fileInput.current.value = ''
   }
   const setSize = (n, key, value) => setForm({ ...form, sizes: form.sizes.map((s, i) => i === n ? { ...s, [key]: value } : s) })
   async function save(e) {
@@ -185,7 +211,7 @@ function Products({ user }) {
       return alert('Picture not uploaded: ' + err.message)
     }
     const rows = form.sizes.map(s => {
-      const size = s.size.trim()
+      const size = String(s.size ?? '').trim()
       return {
         name: size ? `${name} (${size})` : name, size: size || null,
         name_ur: form.name_ur, unit: form.unit, price: Number(s.price), stock: Number(s.stock),
@@ -199,24 +225,31 @@ function Products({ user }) {
     load()
   }
   async function remove(p) {
-    if (!window.confirm(`Remove ${p.name}?`)) return
     const { error } = await supabase.from('products').update({ active: false }).eq('id', p.id)
     if (error) alert(error.message)
     else load()
   }
   function edit(p) {
+    const base = p.size && p.name.endsWith(` (${p.size})`) ? p.name.slice(0, -(` (${p.size})`.length)) : p.name
     setEditId(p.id)
+    setPhoto(null)
     setForm({
-      name: p.size ? p.name.replace(` (${p.size})`, '') : p.name, name_ur: p.name_ur ?? '', unit: p.unit,
-      sizes: [{ size: p.size ?? '', price: p.price, stock: p.stock }]
+      name: base,
+      name_ur: p.name_ur ?? '',
+      unit: p.unit || 'piece',
+      sizes: [{ size: p.size ?? '', price: String(p.price ?? ''), stock: String(p.stock ?? '') }]
     })
-    window.scrollTo(0, 0)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+    setTimeout(() => nameInput.current?.focus(), 150)
   }
 
   return (
     <>
-      <h1>Stock</h1>
-      <div className="form">
+      <div className="report-head" style={{ marginBottom: 16 }}>
+        <div>
+          <h1>Stock</h1>
+          <p className="muted">{list.length} active products · {list.filter(p => Number(p.stock) <= Number(p.low_stock)).length} low stock</p>
+        </div>
         <ExportMenu
           onCsv={() => exportCsv('stock', list.map(p => ({ product: p.name, size: p.size, price: p.price, unit: p.unit, stock: p.stock })))}
           onPdf={() => exportTablePdf(
@@ -240,8 +273,14 @@ function Products({ user }) {
           )}
         />
       </div>
-        <form onSubmit={save} className="form">
-          <input required placeholder="Name" value={form.name} onChange={set('name')} />
+
+      <section className="panel" style={{ marginBottom: 18 }}>
+        <div className="panel-head">
+          <h2>{editId ? 'Edit Product' : 'Add New Product'}</h2>
+          {editId && <button type="button" onClick={reset}>Cancel Edit</button>}
+        </div>
+        <form onSubmit={save} className="form" style={{ marginBottom: 0 }}>
+          <input ref={nameInput} required placeholder="Name" value={form.name} onChange={set('name')} />
           <input className="ur" dir="rtl" placeholder="اردو نام" value={form.name_ur} onChange={set('name_ur')} />
           <select value={form.unit} onChange={set('unit')}>
             <option value="piece">Piece</option>
@@ -256,10 +295,11 @@ function Products({ user }) {
             </div>
           ))}
           {!editId && <button type="button" onClick={() => setForm({ ...form, sizes: [...form.sizes, blank] })}>+ Add size</button>}
-          <label>Picture <input key={photo ? 'on' : 'off'} type="file" accept="image/*" onChange={e => setPhoto(e.target.files[0] ?? null)} /></label>
+          <label>Picture <input ref={fileInput} type="file" accept="image/*" onChange={e => setPhoto(e.target.files?.[0] ?? null)} /></label>
           <button className="primary">{editId ? 'Save changes' : 'Add product'}</button>
-          {editId && <button type="button" onClick={reset}>Cancel</button>}
         </form>
+      </section>
+
       <div className="table">
         <table>
           <thead><tr><th>Product</th><th>Price</th><th>Stock</th><th></th></tr></thead>
@@ -272,8 +312,8 @@ function Products({ user }) {
                   {Number(p.stock)}{Number(p.stock) <= Number(p.low_stock) && ' (low)'}
                 </td>
                 <td>
-                  <button onClick={() => edit(p)}>Edit</button>{' '}
-                  {owner && <button onClick={() => remove(p)}>Remove</button>}
+                  <button type="button" onClick={() => edit(p)}>Edit</button>{' '}
+                  {owner && <HoldDeleteButton onDelete={() => remove(p)} />}
                 </td>
               </tr>
             ))}
