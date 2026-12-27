@@ -117,8 +117,14 @@ export default function Billing() {
 
   async function printBill() {
     if (cart.some(i => !(Number(i.qty) > 0))) return alert('Check quantity')
-    const number = cleanPhone(phone)
-    if (!/^923\d{9}$/.test(number)) return alert('Enter a correct WhatsApp number, e.g. 03001234567')
+    const rawPhone = phone.trim()
+    const number = rawPhone ? cleanPhone(rawPhone) : ''
+    if (orderType === 'delivery' && !/^923\d{9}$/.test(number)) {
+      return alert('Enter a correct WhatsApp number for Online order, e.g. 03001234567')
+    }
+    if (rawPhone && !/^923\d{9}$/.test(number)) {
+      return alert('Enter a correct WhatsApp number, e.g. 03001234567')
+    }
     setSaving(true)
     try {
       const bill = { id: saleId, name: name.trim(), number, items: cart.map(i => ({ product_id: i.id, qty: Number(i.qty) })) }
@@ -154,7 +160,7 @@ export default function Billing() {
       load()
       // Printing is decoupled from sale saving so a printer failure never duplicates a sale
       triggerSilentPrint(rows, receiptNo, `bill-${bill.id}`, { tcs: isOnline, phone: number, source: 'billing' })
-      if (saved) {
+      if (saved && number) {
         const url = await whatsappLink(number, '*PURE GOLD HONEY*\nOrder Confirmed', rows)
         setDone({ id: bill.id, receiptNo, total: finalTotal, rows, url, tcs: isOnline, phone: number })
         window.open(url, 'whatsapp')
@@ -240,8 +246,12 @@ export default function Billing() {
         )}
         <div className="row total"><span>Total</span><span>Rs {total.toLocaleString()}</span></div>
         <input placeholder="Customer name (optional)" value={name} onChange={e => setName(e.target.value)} />
-        <input inputMode="tel" required placeholder="WhatsApp number (required)" value={phone} onChange={e => setPhone(e.target.value)} />
-        <button className="primary" disabled={!cart.length || saving || !/^923\d{9}$/.test(cleanPhone(phone))} onClick={printBill}>
+        <input inputMode="tel" placeholder={orderType === 'delivery' ? 'WhatsApp number (required for Online)' : 'WhatsApp number (optional)'} value={phone} onChange={e => setPhone(e.target.value)} />
+        <button
+          className="primary"
+          disabled={!cart.length || saving || (orderType === 'delivery' ? !/^923\d{9}$/.test(cleanPhone(phone)) : Boolean(phone.trim()) && !/^923\d{9}$/.test(cleanPhone(phone)))}
+          onClick={printBill}
+        >
           {saving ? 'Please wait...' : 'Print receipt'}
         </button>
         {done && <strong>Bill saved: Rs {done.total}</strong>}

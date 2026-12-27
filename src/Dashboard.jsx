@@ -431,7 +431,6 @@ export default function Dashboard({ user, onShopSaved }) {
             <label>QR Code URL <input type="url" value={shop.qr_url} onChange={e => setShop({ ...shop, qr_url: e.target.value })} /></label>
             <label>QR Label (English) <input value={shop.qr_label_en || ''} onChange={e => setShop({ ...shop, qr_label_en: e.target.value })} /></label>
             <label>QR Label (Urdu) <input className="ur" dir="rtl" value={shop.qr_label_ur || ''} onChange={e => setShop({ ...shop, qr_label_ur: e.target.value })} /></label>
-            <label>Live App URL (for WhatsApp PDF links) <input type="url" placeholder="https://your-app.workers.dev" value={shop.public_url || ''} onChange={e => setShop({ ...shop, public_url: e.target.value })} /></label>
             <label>Default Delivery Charges (Rs) <input type="number" min="0" step="1" value={shop.delivery_fee ?? 250} onChange={e => setShop({ ...shop, delivery_fee: Number(e.target.value) })} /></label>
             <label className="switch-row">
               <span>Print TCS Parcel Slip for Online Orders</span>

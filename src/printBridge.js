@@ -72,7 +72,7 @@ async function verifyCandidateBridge(candidateUrl, token, expectedBridgeId) {
     const res = await rawFetch(`${candidateUrl}/bridge/identity`, {
       method: 'GET',
       headers: { Authorization: `Bearer ${token}` },
-      timeoutMs: 650,
+      timeoutMs: 350,
     })
     if (!res.ok) return null
     const info = await res.json()
@@ -97,24 +97,44 @@ export async function discoverPairedBridge() {
   }
 
   const port = Number(cfg.lastPort || parsed.port || 9100)
-  const candidates = new Set()
+  const knownCandidates = []
   for (const ip of cfg.knownIps || []) {
-    if (ip && ip !== '127.0.0.1') candidates.add(`http://${ip}:${port}`)
+    if (ip && ip !== '127.0.0.1') {
+      const candidate = `http://${ip}:${port}`
+      if (candidate !== cfg.url) knownCandidates.push(candidate)
+    }
   }
 
+  // Fast path: check previously known adapter IPs first (<350ms) before scanning /24
+  if (knownCandidates.length) {
+    const fastResults = await Promise.all(
+      knownCandidates.map(u => verifyCandidateBridge(u, cfg.token, cfg.bridgeId))
+    )
+    const fastHit = fastResults.find(Boolean)
+    if (fastHit) {
+      saveBridgeConfig({
+        url: fastHit.url,
+        bridgeId: fastHit.info.bridge_id || cfg.bridgeId,
+        knownIps: fastHit.info.usable_ips || cfg.knownIps,
+      })
+      return fastHit.url
+    }
+  }
+
+  const seen = new Set([cfg.url, ...knownCandidates])
+  const candidates = []
   const parts = parsed.hostname.split('.')
   if (parts.length === 4 && parts.every(p => /^\d+$/.test(p))) {
     const prefix = `${parts[0]}.${parts[1]}.${parts[2]}`
     for (let host = 1; host <= 254; host += 1) {
       const candidate = `http://${prefix}.${host}:${port}`
-      if (candidate !== cfg.url) candidates.add(candidate)
+      if (!seen.has(candidate)) candidates.push(candidate)
     }
   }
 
-  const list = Array.from(candidates)
-  const BATCH_SIZE = 24
-  for (let i = 0; i < list.length; i += BATCH_SIZE) {
-    const batch = list.slice(i, i + BATCH_SIZE)
+  const BATCH_SIZE = 32
+  for (let i = 0; i < candidates.length; i += BATCH_SIZE) {
+    const batch = candidates.slice(i, i + BATCH_SIZE)
     const results = await Promise.all(
       batch.map(u => verifyCandidateBridge(u, cfg.token, cfg.bridgeId))
     )
