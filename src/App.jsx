@@ -180,6 +180,7 @@ function Products({ user }) {
   const [form, setForm] = useState(empty)
   const [editId, setEditId] = useState(null)
   const [photo, setPhoto] = useState(null)
+  const [search, setSearch] = useState('')
   const nameInput = useRef(null)
   const fileInput = useRef(null)
   const set = key => e => setForm({ ...form, [key]: e.target.value })
@@ -301,10 +302,21 @@ function Products({ user }) {
       </section>
 
       <div className="table">
+        <div style={{ padding: '12px 14px', borderBottom: '1px solid var(--leaf)' }}>
+          <input
+            className="search"
+            style={{ marginBottom: 0 }}
+            placeholder="Search stock by name or Urdu..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+          />
+        </div>
         <table>
           <thead><tr><th>Product</th><th>Price</th><th>Stock</th><th></th></tr></thead>
           <tbody>
-            {list.map(p => (
+            {list
+              .filter(p => `${p.name} ${p.name_ur ?? ''}`.toLowerCase().includes(search.toLowerCase()))
+              .map(p => (
               <tr key={p.id}>
                 <td>{p.image_url && <img className="thumb" src={p.image_url} crossOrigin="anonymous" alt="" />} {p.name} <span className="ur">{p.name_ur}</span></td>
                 <td>Rs {p.price} / {p.unit}</td>
