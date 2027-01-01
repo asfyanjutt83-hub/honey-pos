@@ -203,35 +203,37 @@ export default function Billing() {
 
       <aside className="bill">
         <h2>Bill</h2>
-        {groups[picked] && (
-          <div className="line">
-            <strong>Choose size: {picked}</strong>
-            <div className="sizes">
-              {groups[picked].map(p => (
-                <button key={p.id} className={cart.some(i => i.id === p.id) ? 'primary' : ''} onClick={() => addItem(p)}>
-                  {p.size || p.unit} · Rs {p.price}
-                </button>
-              ))}
+        <div className="bill-items">
+          {groups[picked] && (
+            <div className="line">
+              <strong>Choose size: {picked}</strong>
+              <div className="sizes">
+                {groups[picked].map(p => (
+                  <button key={p.id} className={cart.some(i => i.id === p.id) ? 'primary' : ''} onClick={() => addItem(p)}>
+                    {p.size || p.unit} · Rs {p.price}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
-        {!cart.length && !done && !picked && <p>Tap a product to add it.</p>}
-        {cart.map(i => (
-          <div key={i.id} className="line">
-            <div className="row">
-              <strong>{i.name}</strong>
-              <button aria-label={`Remove ${i.name}`} onClick={() => change(cart.filter(c => c.id !== i.id))}>✕</button>
+          )}
+          {!cart.length && !done && !picked && <p className="muted">Tap a product to add it.</p>}
+          {cart.map(i => (
+            <div key={i.id} className="line">
+              <div className="row">
+                <span className="bill-item-name">{i.name}</span>
+                <button className="bill-rm" aria-label={`Remove ${i.name}`} onClick={() => change(cart.filter(c => c.id !== i.id))}>✕</button>
+              </div>
+              <div className="row">
+                <span className="qty">
+                  <button onClick={() => step(i, -1)}>−</button>{' '}
+                  <input type="number" min="0" step="any" value={i.qty} onChange={e => setQty(i.id, e.target.value)} />{' '}
+                  <button onClick={() => step(i, 1)}>+</button>
+                </span>
+                <strong>Rs {lineTotal(i)}</strong>
+              </div>
             </div>
-            <div className="row">
-              <span className="qty">
-                <button onClick={() => step(i, -1)}>−</button>{' '}
-                <input type="number" min="0" step="any" value={i.qty} onChange={e => setQty(i.id, e.target.value)} />{' '}
-                <button onClick={() => step(i, 1)}>+</button>
-              </span>
-              <strong>Rs {lineTotal(i)}</strong>
-            </div>
-          </div>
-        ))}
+          ))}
+        </div>
         <div className="order-type">
           <button type="button" className={orderType === 'walkin' ? 'primary' : ''} onClick={() => setOrderType('walkin')}>Walk-in</button>
           <button type="button" className={orderType === 'delivery' ? 'primary' : ''} onClick={() => setOrderType('delivery')}>Online (+Rs {defaultDelivery})</button>
